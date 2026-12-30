@@ -14,4 +14,8 @@
     <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
   </PropertyGroup>
+  <ItemGroup>
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#090A10" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#090A10" BaseSize="128,128" />
+  </ItemGroup>
 </Project>
