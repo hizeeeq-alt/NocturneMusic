@@ -16,7 +16,7 @@ workflows:
       - name: Install .NET MAUI workload
         script: |
           "$DOTNET" nuget locals all --clear
-          "$DOTNET" workload install maui --source https://api.nuget.org/v3/index.json
+          "$DOTNET" workload install maui --source https://aka.ms/dotnet8/nuget/index.json --source https://api.nuget.org/v3/index.json
       - name: Restore project
         script: |
           "$DOTNET" restore NocturneMusic.csproj
