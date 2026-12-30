@@ -13,10 +13,10 @@ workflows:
           wget https://dot.net/v1/dotnet-install.sh
           chmod +x dotnet-install.sh
           ./dotnet-install.sh --channel 8.0 --install-dir "$DOTNET_PATH"
-      - name: Install MAUI Android workload
+      - name: Install .NET MAUI workload
         script: |
           "$DOTNET" nuget locals all --clear
-          "$DOTNET" workload install maui-android --source https://api.nuget.org/v3/index.json
+          "$DOTNET" workload install maui --source https://api.nuget.org/v3/index.json
       - name: Restore project
         script: |
           "$DOTNET" restore NocturneMusic.csproj
@@ -24,7 +24,7 @@ workflows:
         script: |
           export CM_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
           export CM_KEY_PASSWORD="$CM_KEYSTORE_PASSWORD"
-          keytool -genkeypair -v             -keystore "$CM_BUILD_DIR/nocturne.keystore"             -storetype JKS             -keyalg RSA -keysize 2048 -validity 10000             -alias nocturne             -storepass "$CM_KEYSTORE_PASSWORD"             -keypass "$CM_KEY_PASSWORD"             -dname "CN=Nocturne Music"
-          "$DOTNET" publish NocturneMusic.csproj             -f net8.0-android             -c Release             -p:AndroidPackageFormat=apk             -p:AndroidKeyStore=true             -p:AndroidSigningKeyStore="$CM_BUILD_DIR/nocturne.keystore"             -p:AndroidSigningKeyAlias=nocturne             -p:AndroidSigningKeyPass="$CM_KEY_PASSWORD"             -p:AndroidSigningStorePass="$CM_KEYSTORE_PASSWORD"             -o "$CM_BUILD_DIR/artifacts"
+          keytool -genkeypair -v -keystore "$CM_BUILD_DIR/nocturne.keystore" -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 -alias nocturne -storepass "$CM_KEYSTORE_PASSWORD" -keypass "$CM_KEY_PASSWORD" -dname "CN=Nocturne Music"
+          "$DOTNET" publish NocturneMusic.csproj -f net8.0-android -c Release -p:AndroidPackageFormat=apk -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$CM_BUILD_DIR/nocturne.keystore" -p:AndroidSigningKeyAlias=nocturne -p:AndroidSigningKeyPass="$CM_KEY_PASSWORD" -p:AndroidSigningStorePass="$CM_KEYSTORE_PASSWORD" -o "$CM_BUILD_DIR/artifacts"
     artifacts:
       - $CM_BUILD_DIR/artifacts/*.apk
