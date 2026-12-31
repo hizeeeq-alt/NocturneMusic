@@ -21,7 +21,7 @@ public sealed class MainPage : ContentPage
     readonly CollectionView list;
     readonly CollectionView onlineList;
     readonly Label nowPlaying;
-    readonly Image artwork;
+    readonly Microsoft.Maui.Controls.Image artwork;
     readonly Button favoriteButton;
     readonly HashSet<string> favorites = new();
     string currentTrackKey = "";
