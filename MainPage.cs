@@ -3,6 +3,7 @@ using Microsoft.Maui.Storage;
 using System.Collections.ObjectModel;
 using System.Net.Http;
 using System.Text.Json;
+using Microsoft.Maui.ApplicationModel.DataTransfer;
 
 #if ANDROID
 using Android.Media;
@@ -22,6 +23,9 @@ public sealed class MainPage : ContentPage
     readonly Label nowPlaying;
     readonly Entry searchEntry;
     readonly Label searchStatus;
+    readonly Label moodStatus = new() { Text = "ТВОЁ НАСТРОЕНИЕ: NIGHT", FontSize = 10, CharacterSpacing = 1.6, TextColor = Color.FromArgb("#B7AFFF") };
+    readonly List<BoxView> visualizerBars = new();
+    string selectedMood = "Night";
 #if ANDROID
     MediaPlayer? player;
 #endif
@@ -102,6 +106,30 @@ public sealed class MainPage : ContentPage
             {
                 new VerticalStackLayout { Spacing = 3, Children = { title, subtitle } },
                 new Border { Stroke = Color.FromArgb("#343047"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#171622"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }, Padding = 16, Content = new VerticalStackLayout { Spacing = 12, Children = { new Label { Text = "СЕЙЧАС ИГРАЕТ", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF") }, nowPlaying, controls } } },
+                new Border
+                {
+                    Stroke = Color.FromArgb("#373047"), StrokeThickness = 1,
+                    BackgroundColor = Color.FromArgb("#12131E"),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 22 },
+                    Padding = 16,
+                    Content = new VerticalStackLayout
+                    {
+                        Spacing = 12,
+                        Children =
+                        {
+                            new Label { Text = "A SOUNDTRACK FOR THE AFTER HOURS", FontSize = 9, CharacterSpacing = 1.7, TextColor = Color.FromArgb("#9D94D9") },
+                            new Label { Text = "Find your\nquiet universe.", FontSize = 27, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#F0EEFA"), LineHeight = 1.05 },
+                            new Label { Text = "Музыка, которая совпадает с моментом.", FontSize = 12, TextColor = Color.FromArgb("#A2A1B3") },
+                            CreateVisualizer(),
+                            moodStatus,
+                            new HorizontalStackLayout { Spacing = 7, Children = { CreateMoodButton("Night"), CreateMoodButton("Dream"), CreateMoodButton("Melancholy"), CreateMoodButton("Energy") } },
+                            MakeButton("✦  Открыть музыку под настроение", "#514A82")
+                        }
+                    }
+                },
+                new Label { Text = "NIGHT JOURNEYS", FontSize = 11, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF"), Margin = new Thickness(0, 5, 0, -6) },
+                new HorizontalStackLayout { Spacing = 8, Children = { CreateJourneyButton("🌧", "Город после дождя", "rainy night ambient"), CreateJourneyButton("✧", "Космос", "space ambient"), CreateJourneyButton("☾", "Пустая дорога", "night drive synthwave") } },
+                MakeButton("↗  Поделиться тем, что слушаю", "#252637"),
                 add,
                 new Label { Text = "ПОИСК МУЗЫКИ", FontSize = 11, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF"), Margin = new Thickness(0, 8, 0, 0) },
                 searchEntry, searchButton, searchStatus,
@@ -110,9 +138,82 @@ public sealed class MainPage : ContentPage
                 new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#10111A"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Padding = 8, Content = list, HeightRequest = 260 }
             }
         }};
+        var discoverButton = ((VerticalStackLayout)((Border)((VerticalStackLayout)((ScrollView)Content).Content).Children[1]).Content).Children.OfType<Button>().FirstOrDefault();
+        if (discoverButton != null) discoverButton.Clicked += async (_, _) => await DiscoverForMood();
+        var shareButton = ((VerticalStackLayout)((ScrollView)Content).Content).Children.OfType<Button>().FirstOrDefault(b => b.Text.StartsWith("↗"));
+        if (shareButton != null) shareButton.Clicked += async (_, _) => await ShareCurrentTrack();
         LoadLibrary();
+        Dispatcher.StartTimer(TimeSpan.FromMilliseconds(180), () =>
+        {
+            var random = Random.Shared;
+            foreach (var bar in visualizerBars) bar.HeightRequest = random.Next(5, 35);
+            return true;
+        });
     }
 
+    View CreateVisualizer()
+    {
+        var row = new HorizontalStackLayout { Spacing = 4, HeightRequest = 42, VerticalOptions = LayoutOptions.End, HorizontalOptions = LayoutOptions.Center };
+        for (var i = 0; i < 24; i++)
+        {
+            var bar = new BoxView { WidthRequest = 4, HeightRequest = Random.Shared.Next(7, 34), BackgroundColor = i % 4 == 0 ? Color.FromArgb("#B8AFFF") : Color.FromArgb("#7667F5"), CornerRadius = 2, VerticalOptions = LayoutOptions.End };
+            visualizerBars.Add(bar);
+            row.Children.Add(bar);
+        }
+        return row;
+    }
+
+    Button CreateMoodButton(string mood)
+    {
+        var button = new Button { Text = mood, FontSize = 10, Padding = new Thickness(9, 5), HeightRequest = 34, CornerRadius = 17, BackgroundColor = mood == selectedMood ? Color.FromArgb("#6259A0") : Color.FromArgb("#222333"), TextColor = Colors.White };
+        button.Clicked += (_, _) =>
+        {
+            selectedMood = mood;
+            moodStatus.Text = $"ТВОЁ НАСТРОЕНИЕ: {mood.ToUpperInvariant()}";
+            foreach (var child in ((HorizontalStackLayout)button.Parent).Children.OfType<Button>())
+                child.BackgroundColor = child == button ? Color.FromArgb("#6259A0") : Color.FromArgb("#222333");
+        };
+        return button;
+    }
+
+    Button CreateJourneyButton(string symbol, string title, string query)
+    {
+        var button = new Button { Text = $"{symbol}\n{title}", FontSize = 10, HeightRequest = 76, WidthRequest = 108, CornerRadius = 14, BackgroundColor = Color.FromArgb("#1C1C2A"), TextColor = Color.FromArgb("#E7E4F5"), Padding = 7, LineBreakMode = LineBreakMode.WordWrap };
+        button.Clicked += async (_, _) =>
+        {
+            searchEntry.Text = query;
+            await SearchMusic();
+        };
+        return button;
+    }
+
+    async Task DiscoverForMood()
+    {
+        var query = selectedMood switch
+        {
+            "Dream" => "dream pop ambient",
+            "Melancholy" => "melancholic indie",
+            "Energy" => "electronic energy",
+            _ => "night ambient"
+        };
+        searchEntry.Text = query;
+        await SearchMusic();
+    }
+
+    async Task ShareCurrentTrack()
+    {
+        var current = nowPlaying.Text;
+        if (string.IsNullOrWhiteSpace(current) || current == "Ничего не играет")
+        {
+            await DisplayAlert("Nocturne", "Сначала включи трек, которым хочешь поделиться.", "OK");
+            return;
+        }
+        await Share.Default.RequestAsync(new ShareTextRequest
+        {
+            Title = "Слушаю в Nocturne Music",
+            Text = $"Сейчас слушаю: {current} — вместе с Nocturne Music 🌙"
+        });
+    }
 
     Button MakeButton(string text, string color) => new() { Text = text, TextColor = Colors.White, BackgroundColor = Color.FromArgb(color), CornerRadius = 12, HeightRequest = 48, FontAttributes = FontAttributes.Bold };
 
