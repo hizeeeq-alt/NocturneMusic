@@ -43,7 +43,7 @@ public sealed class MainPage : ContentPage
         var title = new Label { Text = "NOCTURNE", FontSize = 28, CharacterSpacing = 5, FontAttributes = FontAttributes.Bold, TextColor = Colors.White };
         var subtitle = new Label { Text = "YOUR MUSIC. YOUR NIGHT.", FontSize = 10, CharacterSpacing = 3, TextColor = Color.FromArgb("#9295A7") };
         nowPlaying = new Label { Text = "Ничего не играет", FontSize = 14, TextColor = Color.FromArgb("#D8D9E2") };
-        artwork = new Image { Aspect = Aspect.AspectFill, HeightRequest = 112, WidthRequest = 112 };
+        artwork = new Microsoft.Maui.Controls.Image { Aspect = Aspect.AspectFill, HeightRequest = 112, WidthRequest = 112 };
         favoriteButton = MakeButton("♡  В избранное", "#252637");
         favoriteButton.Clicked += (_, _) => ToggleFavorite();
 
