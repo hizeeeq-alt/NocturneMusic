@@ -25,6 +25,7 @@ public sealed class MainPage : ContentPage
     readonly Button favoriteButton;
     readonly HashSet<string> favorites = new();
     string currentTrackKey = "";
+    string currentShareUrl = "";
     readonly Entry searchEntry;
     readonly Label searchStatus;
     readonly Label moodStatus = new() { Text = "ТВОЁ НАСТРОЕНИЕ: NIGHT", FontSize = 10, CharacterSpacing = 1.6, TextColor = Color.FromArgb("#B7AFFF") };
@@ -223,7 +224,7 @@ public sealed class MainPage : ContentPage
         await Share.Default.RequestAsync(new ShareTextRequest
         {
             Title = "Слушаю в Nocturne Music",
-            Text = $"Сейчас слушаю: {current} — вместе с Nocturne Music 🌙"
+            Text = $"Сейчас слушаю: {current} — вместе с Nocturne Music 🌙" + (string.IsNullOrWhiteSpace(currentShareUrl) ? "" : $"\n{currentShareUrl}")
         });
     }
 
@@ -249,8 +250,9 @@ public sealed class MainPage : ContentPage
                 var name = ReadString(item, "title");
                 var artist = item.TryGetProperty("user", out var user) ? ReadString(user, "name") : "Неизвестный исполнитель";
                 var artworkUrl = item.TryGetProperty("artwork", out var art) ? ReadString(art, "150x150") : "";
+                var permalink = ReadString(item, "permalink");
                 if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-                    searchResults.Add(new OnlineTrack(id, name, artist, artworkUrl));
+                    searchResults.Add(new OnlineTrack(id, name, artist, artworkUrl, permalink));
             }
             searchStatus.Text = searchResults.Count == 0 ? "Ничего не найдено. Попробуй другой запрос." : $"Найдено треков: {searchResults.Count}";
         }
@@ -304,6 +306,7 @@ public sealed class MainPage : ContentPage
             player.PrepareAsync();
             nowPlaying.Text = $"{track.Title} — {track.Artist}";
             currentTrackKey = "audius:" + track.Id;
+            currentShareUrl = string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink;
             artwork.Source = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artUri) ? ImageSource.FromUri(artUri) : null;
             UpdateFavoriteButton();
         }
@@ -351,6 +354,7 @@ public sealed class MainPage : ContentPage
             player.Start();
             nowPlaying.Text = track.Name;
             currentTrackKey = track.Path;
+            currentShareUrl = "";
             artwork.Source = null;
             UpdateFavoriteButton();
         }
@@ -374,6 +378,7 @@ public sealed class MainPage : ContentPage
 #endif
         nowPlaying.Text = "Ничего не играет";
         currentTrackKey = "";
+        currentShareUrl = "";
         artwork.Source = null;
         UpdateFavoriteButton();
     }
@@ -401,5 +406,5 @@ public sealed class MainPage : ContentPage
 
     protected override void OnDisappearing() { base.OnDisappearing(); }
     sealed record Track(string Name, string Path);
-    sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl);
+    sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl, string Permalink);
 }
