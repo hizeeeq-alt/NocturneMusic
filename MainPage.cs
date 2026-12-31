@@ -123,7 +123,7 @@ public sealed class MainPage : ContentPage
                             CreateVisualizer(),
                             moodStatus,
                             new HorizontalStackLayout { Spacing = 7, Children = { CreateMoodButton("Night"), CreateMoodButton("Dream"), CreateMoodButton("Melancholy"), CreateMoodButton("Energy") } },
-                            MakeButton("✦  Открыть музыку под настроение", "#514A82")
+                            CreateDiscoverButton()
                         }
                     }
                 },
@@ -138,8 +138,6 @@ public sealed class MainPage : ContentPage
                 new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#10111A"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Padding = 8, Content = list, HeightRequest = 260 }
             }
         }};
-        var discoverButton = ((VerticalStackLayout)((Border)((VerticalStackLayout)((ScrollView)Content).Content).Children[1]).Content).Children.OfType<Button>().FirstOrDefault();
-        if (discoverButton != null) discoverButton.Clicked += async (_, _) => await DiscoverForMood();
         var shareButton = ((VerticalStackLayout)((ScrollView)Content).Content).Children.OfType<Button>().FirstOrDefault(b => b.Text.StartsWith("↗"));
         if (shareButton != null) shareButton.Clicked += async (_, _) => await ShareCurrentTrack();
         LoadLibrary();
@@ -176,9 +174,16 @@ public sealed class MainPage : ContentPage
         return button;
     }
 
+    Button CreateDiscoverButton()
+    {
+        var button = MakeButton("✦  Открыть музыку под настроение", "#514A82");
+        button.Clicked += async (_, _) => await DiscoverForMood();
+        return button;
+    }
+
     Button CreateJourneyButton(string symbol, string title, string query)
     {
-        var button = new Button { Text = $"{symbol}\n{title}", FontSize = 10, HeightRequest = 76, WidthRequest = 108, CornerRadius = 14, BackgroundColor = Color.FromArgb("#1C1C2A"), TextColor = Color.FromArgb("#E7E4F5"), Padding = 7, LineBreakMode = LineBreakMode.WordWrap };
+        var button = new Button { Text = $"{symbol}\n{title}", FontSize = 10, HeightRequest = 76, WidthRequest = 94, CornerRadius = 14, BackgroundColor = Color.FromArgb("#1C1C2A"), TextColor = Color.FromArgb("#E7E4F5"), Padding = 7, LineBreakMode = LineBreakMode.WordWrap };
         button.Clicked += async (_, _) =>
         {
             searchEntry.Text = query;
