@@ -21,6 +21,10 @@ public sealed class MainPage : ContentPage
     readonly CollectionView list;
     readonly CollectionView onlineList;
     readonly Label nowPlaying;
+    readonly Image artwork;
+    readonly Button favoriteButton;
+    readonly HashSet<string> favorites = new();
+    string currentTrackKey = "";
     readonly Entry searchEntry;
     readonly Label searchStatus;
     readonly Label moodStatus = new() { Text = "ТВОЁ НАСТРОЕНИЕ: NIGHT", FontSize = 10, CharacterSpacing = 1.6, TextColor = Color.FromArgb("#B7AFFF") };
@@ -38,6 +42,9 @@ public sealed class MainPage : ContentPage
         var title = new Label { Text = "NOCTURNE", FontSize = 28, CharacterSpacing = 5, FontAttributes = FontAttributes.Bold, TextColor = Colors.White };
         var subtitle = new Label { Text = "YOUR MUSIC. YOUR NIGHT.", FontSize = 10, CharacterSpacing = 3, TextColor = Color.FromArgb("#9295A7") };
         nowPlaying = new Label { Text = "Ничего не играет", FontSize = 14, TextColor = Color.FromArgb("#D8D9E2") };
+        artwork = new Image { Aspect = Aspect.AspectFill, HeightRequest = 112, WidthRequest = 112 };
+        favoriteButton = MakeButton("♡  В избранное", "#252637");
+        favoriteButton.Clicked += (_, _) => ToggleFavorite();
 
         var add = MakeButton("＋  Добавить музыку", "#7667F5");
         add.Clicked += async (_, _) => await AddTrack();
@@ -105,7 +112,7 @@ public sealed class MainPage : ContentPage
             Children =
             {
                 new VerticalStackLayout { Spacing = 3, Children = { title, subtitle } },
-                new Border { Stroke = Color.FromArgb("#343047"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#171622"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }, Padding = 16, Content = new VerticalStackLayout { Spacing = 12, Children = { new Label { Text = "СЕЙЧАС ИГРАЕТ", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF") }, nowPlaying, controls } } },
+                new Border { Stroke = Color.FromArgb("#343047"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#171622"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }, Padding = 16, Content = new VerticalStackLayout { Spacing = 12, Children = { new Label { Text = "СЕЙЧАС ИГРАЕТ", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF") }, new HorizontalStackLayout { Spacing = 14, Children = { new Border { Stroke = Color.FromArgb("#514A82"), StrokeThickness = 1, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Content = artwork, Padding = 0 }, new VerticalStackLayout { Spacing = 8, VerticalOptions = LayoutOptions.Center, Children = { nowPlaying, favoriteButton } } } }, controls } } } },
                 new Border
                 {
                     Stroke = Color.FromArgb("#373047"), StrokeThickness = 1,
@@ -241,8 +248,9 @@ public sealed class MainPage : ContentPage
                 var id = ReadString(item, "id");
                 var name = ReadString(item, "title");
                 var artist = item.TryGetProperty("user", out var user) ? ReadString(user, "name") : "Неизвестный исполнитель";
+                var artworkUrl = item.TryGetProperty("artwork", out var art) ? ReadString(art, "150x150") : "";
                 if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-                    searchResults.Add(new OnlineTrack(id, name, artist));
+                    searchResults.Add(new OnlineTrack(id, name, artist, artworkUrl));
             }
             searchStatus.Text = searchResults.Count == 0 ? "Ничего не найдено. Попробуй другой запрос." : $"Найдено треков: {searchResults.Count}";
         }
@@ -295,6 +303,9 @@ public sealed class MainPage : ContentPage
             player.Error += (_, args) => MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", $"Не удалось открыть «{track.Title}». Попробуй другой трек.", "OK"));
             player.PrepareAsync();
             nowPlaying.Text = $"{track.Title} — {track.Artist}";
+            currentTrackKey = "audius:" + track.Id;
+            artwork.Source = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artUri) ? ImageSource.FromUri(artUri) : null;
+            UpdateFavoriteButton();
         }
         catch (Exception ex) { MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", ex.Message, "OK")); }
 #else
@@ -339,6 +350,9 @@ public sealed class MainPage : ContentPage
             player.Prepare();
             player.Start();
             nowPlaying.Text = track.Name;
+            currentTrackKey = track.Path;
+            artwork.Source = null;
+            UpdateFavoriteButton();
         }
         catch (Exception ex) { MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", ex.Message, "OK")); }
 #else
@@ -359,9 +373,33 @@ public sealed class MainPage : ContentPage
         player = null;
 #endif
         nowPlaying.Text = "Ничего не играет";
+        currentTrackKey = "";
+        artwork.Source = null;
+        UpdateFavoriteButton();
+    }
+
+    void ToggleFavorite()
+    {
+        if (string.IsNullOrWhiteSpace(currentTrackKey)) return;
+        if (!favorites.Add(currentTrackKey)) favorites.Remove(currentTrackKey);
+        Preferences.Default.Set("favorites", string.Join("|", favorites));
+        UpdateFavoriteButton();
+    }
+
+    void UpdateFavoriteButton()
+    {
+        favoriteButton.Text = favorites.Contains(currentTrackKey) ? "♥  В избранном" : "♡  В избранное";
+        favoriteButton.BackgroundColor = favorites.Contains(currentTrackKey) ? Color.FromArgb("#51405E") : Color.FromArgb("#252637");
+    }
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        foreach (var key in Preferences.Default.Get("favorites", "").Split('|', StringSplitOptions.RemoveEmptyEntries)) favorites.Add(key);
+        UpdateFavoriteButton();
     }
 
     protected override void OnDisappearing() { base.OnDisappearing(); }
     sealed record Track(string Name, string Path);
-    sealed record OnlineTrack(string Id, string Title, string Artist);
+    sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl);
 }
