@@ -86,9 +86,9 @@ public sealed class MainPage : ContentPage
             artist.SetBinding(Label.TextProperty, nameof(OnlineTrack.Artist));
             var textStack = new VerticalStackLayout { Spacing = 3, Children = { name, artist }, VerticalOptions = LayoutOptions.Center };
             var playOnline = new Button { Text = "▶", TextColor = Colors.White, BackgroundColor = Color.FromArgb("#7667F5"), CornerRadius = 10, WidthRequest = 46, HeightRequest = 42, Padding = 0 };
-            playOnline.Clicked += (_, e) => { if ((senderTrack(e) is OnlineTrack t)) PlayOnline(t); };
+            playOnline.Clicked += (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t) PlayOnline(t); };
             var download = new Button { Text = "↓", TextColor = Colors.White, BackgroundColor = Color.FromArgb("#252637"), CornerRadius = 10, WidthRequest = 46, HeightRequest = 42, Padding = 0 };
-            download.Clicked += async (_, e) => { if (senderTrack(e) is OnlineTrack t) await DownloadTrack(t); };
+            download.Clicked += async (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t) await DownloadTrack(t); };
             var buttons = new HorizontalStackLayout { Spacing = 6, Children = { playOnline, download } };
             var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8, Padding = new Thickness(10, 8) };
             grid.Add(textStack, 0); grid.Add(buttons, 1);
@@ -113,7 +113,6 @@ public sealed class MainPage : ContentPage
         LoadLibrary();
     }
 
-    static OnlineTrack? senderTrack(EventArgs e) => (e as Button)?.BindingContext as OnlineTrack;
 
     Button MakeButton(string text, string color) => new() { Text = text, TextColor = Colors.White, BackgroundColor = Color.FromArgb(color), CornerRadius = 12, HeightRequest = 48, FontAttributes = FontAttributes.Bold };
 
