@@ -113,7 +113,44 @@ public sealed class MainPage : ContentPage
             Children =
             {
                 new VerticalStackLayout { Spacing = 3, Children = { title, subtitle } },
-                new Border { Stroke = Color.FromArgb("#343047"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#171622"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }, Padding = 16, Content = new VerticalStackLayout { Spacing = 12, Children = { new Label { Text = "СЕЙЧАС ИГРАЕТ", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF") }, new HorizontalStackLayout { Spacing = 14, Children = { new Border { Stroke = Color.FromArgb("#514A82"), StrokeThickness = 1, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Content = artwork, Padding = 0 }, new VerticalStackLayout { Spacing = 8, VerticalOptions = LayoutOptions.Center, Children = { nowPlaying, favoriteButton } } } }, controls } } } },
+                new Border
+                {
+                    Stroke = Color.FromArgb("#343047"),
+                    StrokeThickness = 1,
+                    BackgroundColor = Color.FromArgb("#171622"),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 },
+                    Padding = 16,
+                    Content = new VerticalStackLayout
+                    {
+                        Spacing = 12,
+                        Children =
+                        {
+                            new Label { Text = "СЕЙЧАС ИГРАЕТ", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF") },
+                            new HorizontalStackLayout
+                            {
+                                Spacing = 14,
+                                Children =
+                                {
+                                    new Border
+                                    {
+                                        Stroke = Color.FromArgb("#514A82"),
+                                        StrokeThickness = 1,
+                                        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 },
+                                        Content = artwork,
+                                        Padding = 0
+                                    },
+                                    new VerticalStackLayout
+                                    {
+                                        Spacing = 8,
+                                        VerticalOptions = LayoutOptions.Center,
+                                        Children = { nowPlaying, favoriteButton }
+                                    }
+                                }
+                            },
+                            controls
+                        }
+                    }
+                },
                 new Border
                 {
                     Stroke = Color.FromArgb("#373047"), StrokeThickness = 1,
