@@ -15,6 +15,9 @@
     <AndroidPackageFormat>apk</AndroidPackageFormat>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="8.0.100" />
+    <Compile Remove="dotnet/**/*.cs" />
+    <Compile Remove="dotnet/**/**/*.cs" />
     <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#090A10" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#090A10" BaseSize="128,128" />
   </ItemGroup>
