@@ -15,6 +15,8 @@ namespace NocturneMusic;
 public sealed class MainPage : ContentPage
 {
     const string AudiusApi = "https://discoveryprovider.audius.co/v1";
+    // User-provided Yandex Music OAuth token. It is embedded in the APK by explicit user choice.
+    const string YandexToken = "y0__wgBENjioLgEGN74BiC7vd-jGCCsEGXB8K1HTNRKitCNBM9oAygs";
     static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
@@ -325,7 +327,7 @@ public sealed class MainPage : ContentPage
         var query = searchEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(query)) { searchStatus.Text = "Введи название песни или исполнителя"; return; }
         searchResults.Clear();
-        searchStatus.Text = "Ищем в Audius, Apple Music и YouTube…";
+        searchStatus.Text = "Ищем в Audius, Apple Music, YouTube и Яндекс Музыке…";
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
 
@@ -378,6 +380,8 @@ public sealed class MainPage : ContentPage
             catch { lock (errors) errors.Add("Audius"); }
         });
 
+        var yandexTask = SearchYandexAsync(query, found, errors);
+
         var videoTask = Task.Run(async () =>
         {
             foreach (var api in InvidiousApis)
@@ -410,7 +414,7 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask, appleTask);
+        await Task.WhenAll(audiusTask, videoTask, appleTask, yandexTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(t => t.CanDownload).First())
@@ -429,6 +433,40 @@ public sealed class MainPage : ContentPage
             searchStatus.Text = "Источники временно недоступны. Попробуй позже.";
     }
 
+
+
+    async Task SearchYandexAsync(string query, List<OnlineTrack> found, List<string> errors)
+    {
+        try
+        {
+            var url = "https://api.music.yandex.net/search?text=" + Uri.EscapeDataString(query) + "&type=track&page=0&nocorrect=true";
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + YandexToken);
+            request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", "YandexMusicAndroid/24023621");
+            request.Headers.TryAddWithoutValidation("User-Agent", "NocturneMusic/1.0");
+            using var response = await Http.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (!json.RootElement.TryGetProperty("result", out var result) ||
+                !result.TryGetProperty("tracks", out var tracksNode) ||
+                !tracksNode.TryGetProperty("results", out var data) ||
+                data.ValueKind != JsonValueKind.Array) return;
+
+            foreach (var item in data.EnumerateArray())
+            {
+                var id = item.TryGetProperty("id", out var idValue) ? idValue.ToString() : "";
+                var name = ReadString(item, "title");
+                var artist = "Неизвестный исполнитель";
+                if (item.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array)
+                    artist = string.Join(", ", artists.EnumerateArray().Select(a => ReadString(a, "name")).Where(n => !string.IsNullOrWhiteSpace(n)));
+                var coverUri = ReadString(item, "coverUri");
+                var cover = string.IsNullOrWhiteSpace(coverUri) ? "" : "https://" + coverUri.Replace("%%", "400x400").TrimStart('/');
+                if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
+                    lock (found) found.Add(new OnlineTrack("yandex:" + id, name, artist, cover, "", "Яндекс Музыка · открыть", "", "https://music.yandex.ru/track/" + Uri.EscapeDataString(id), false));
+            }
+        }
+        catch { lock (errors) errors.Add("Яндекс Музыка"); }
+    }
 
     static string NormalizeTrackText(string value) =>
         string.Concat(value.Where(char.IsLetterOrDigit)).ToLowerInvariant();
