@@ -14,6 +14,7 @@ namespace NocturneMusic;
 public sealed class MainPage : ContentPage
 {
     const string AudiusApi = "https://discoveryprovider.audius.co/v1";
+    static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
     readonly ObservableCollection<Track> tracks = new();
@@ -96,11 +97,14 @@ public sealed class MainPage : ContentPage
             name.SetBinding(Label.TextProperty, nameof(OnlineTrack.Title));
             var artist = new Label { TextColor = Color.FromArgb("#9295A7"), FontSize = 11, LineBreakMode = LineBreakMode.TailTruncation };
             artist.SetBinding(Label.TextProperty, nameof(OnlineTrack.Artist));
-            var textStack = new VerticalStackLayout { Spacing = 3, Children = { name, artist }, VerticalOptions = LayoutOptions.Center };
+            var source = new Label { TextColor = Color.FromArgb("#A99FFF"), FontSize = 9 };
+            source.SetBinding(Label.TextProperty, nameof(OnlineTrack.SourceLabel));
+            var textStack = new VerticalStackLayout { Spacing = 3, Children = { name, artist, source }, VerticalOptions = LayoutOptions.Center };
             var playOnline = new Button { Text = "▶", TextColor = Colors.White, BackgroundColor = Color.FromArgb("#7667F5"), CornerRadius = 10, WidthRequest = 46, HeightRequest = 42, Padding = 0 };
             playOnline.Clicked += (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t) PlayOnline(t); };
             var download = new Button { Text = "↓", TextColor = Colors.White, BackgroundColor = Color.FromArgb("#252637"), CornerRadius = 10, WidthRequest = 46, HeightRequest = 42, Padding = 0 };
-            download.Clicked += async (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t) await DownloadTrack(t); };
+            download.SetBinding(IsEnabledProperty, new Binding(nameof(OnlineTrack.CanDownload)));
+            download.Clicked += async (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t && t.CanDownload) await DownloadTrack(t); };
             var buttons = new HorizontalStackLayout { Spacing = 6, Children = { playOnline, download } };
             var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8, Padding = new Thickness(10, 8) };
             grid.Add(textStack, 0); grid.Add(buttons, 1);
@@ -272,32 +276,74 @@ public sealed class MainPage : ContentPage
         var query = searchEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(query)) { searchStatus.Text = "Введи название песни или исполнителя"; return; }
         searchResults.Clear();
-        searchStatus.Text = "Ищем треки…";
-        try
+        searchStatus.Text = "Ищем в Audius и альтернативных каталогах…";
+        var found = new List<OnlineTrack>();
+        var errors = new List<string>();
+
+        var audiusTask = Task.Run(async () =>
         {
-            var url = $"{AudiusApi}/tracks/search?query={Uri.EscapeDataString(query)}&limit=25";
-            using var response = await Http.GetAsync(url);
-            response.EnsureSuccessStatusCode();
-            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            if (!json.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
-                throw new InvalidOperationException("Сервис вернул неожиданный ответ.");
-            foreach (var item in data.EnumerateArray())
+            try
             {
-                var id = ReadString(item, "id");
-                var name = ReadString(item, "title");
-                var artist = item.TryGetProperty("user", out var user) ? ReadString(user, "name") : "Неизвестный исполнитель";
-                var artworkUrl = item.TryGetProperty("artwork", out var art) ? ReadString(art, "150x150") : "";
-                var permalink = ReadString(item, "permalink");
-                if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-                    searchResults.Add(new OnlineTrack(id, name, artist, artworkUrl, permalink));
+                var url = $"{AudiusApi}/tracks/search?query={Uri.EscapeDataString(query)}&limit=25";
+                using var response = await Http.GetAsync(url);
+                response.EnsureSuccessStatusCode();
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                if (!json.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return;
+                foreach (var item in data.EnumerateArray())
+                {
+                    var id = ReadString(item, "id");
+                    var name = ReadString(item, "title");
+                    var artist = item.TryGetProperty("user", out var user) ? ReadString(user, "name") : "Неизвестный исполнитель";
+                    var artworkUrl = item.TryGetProperty("artwork", out var art) ? ReadString(art, "150x150") : "";
+                    var permalink = ReadString(item, "permalink");
+                    if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
+                        lock (found) found.Add(new OnlineTrack("audius:" + id, name, artist, artworkUrl, permalink, "Audius · полный трек", "", true));
+                }
             }
-            searchStatus.Text = searchResults.Count == 0 ? "Ничего не найдено. Попробуй другой запрос." : $"Найдено треков: {searchResults.Count}";
-        }
-        catch (Exception ex)
+            catch { lock (errors) errors.Add("Audius"); }
+        });
+
+        var videoTask = Task.Run(async () =>
         {
-            searchStatus.Text = "Не удалось выполнить поиск";
-            await DisplayAlert("Ошибка поиска", ex.Message, "OK");
-        }
+            foreach (var api in InvidiousApis)
+            {
+                try
+                {
+                    var url = $"{api}/search?q={Uri.EscapeDataString(query)}&type=video&sort_by=relevance";
+                    using var response = await Http.GetAsync(url);
+                    response.EnsureSuccessStatusCode();
+                    using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                    if (json.RootElement.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var item in json.RootElement.EnumerateArray())
+                    {
+                        if (ReadString(item, "type") != "video") continue;
+                        var id = ReadString(item, "videoId");
+                        var name = ReadString(item, "title");
+                        var artist = ReadString(item, "author");
+                        var thumbs = item.TryGetProperty("videoThumbnails", out var thumbnails) && thumbnails.ValueKind == JsonValueKind.Array ? thumbnails : default;
+                        var artworkUrl = "";
+                        if (thumbs.ValueKind == JsonValueKind.Array)
+                            foreach (var thumb in thumbs.EnumerateArray())
+                                if (ReadString(thumb, "quality") is "medium" or "high") { artworkUrl = ReadString(thumb, "url"); break; }
+                        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
+                            lock (found) found.Add(new OnlineTrack("youtube:" + id, name, artist, artworkUrl, "", "YouTube · открыть источник", "https://www.youtube.com/watch?v=" + Uri.EscapeDataString(id), false));
+                    }
+                    return;
+                }
+                catch { }
+            }
+            lock (errors) errors.Add("YouTube-поиск");
+        });
+
+        await Task.WhenAll(audiusTask, videoTask);
+        foreach (var track in found.GroupBy(t => t.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).Take(50))
+            searchResults.Add(track);
+
+        searchStatus.Text = searchResults.Count > 0
+            ? $"Найдено: {searchResults.Count} · Audius и YouTube"
+            : "Ничего не найдено. Попробуй другой запрос.";
+        if (searchResults.Count == 0 && errors.Count == 2)
+            searchStatus.Text = "Источники временно недоступны. Попробуй позже.";
     }
 
     static string ReadString(JsonElement element, string name) =>
@@ -308,8 +354,9 @@ public sealed class MainPage : ContentPage
         try
         {
             searchStatus.Text = $"Скачиваем: {track.Title}";
+            if (!track.CanDownload) { await DisplayAlert("Недоступно", "Этот источник открывается отдельно и не поддерживает офлайн-сохранение в Nocturne.", "OK"); return; }
             var safeName = string.Concat(track.Title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-            var path = Path.Combine(FileSystem.AppDataDirectory, $"{safeName}-{track.Id}.mp3");
+            var path = Path.Combine(FileSystem.AppDataDirectory, $"{safeName}-{track.Id.Replace(':', '_')}.mp3");
             if (!File.Exists(path))
             {
                 using var response = await Http.GetAsync($"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream", HttpCompletionOption.ResponseHeadersRead);
@@ -330,8 +377,14 @@ public sealed class MainPage : ContentPage
         }
     }
 
-    void PlayOnline(OnlineTrack track)
+    async void PlayOnline(OnlineTrack track)
     {
+        if (!track.CanDownload && !string.IsNullOrWhiteSpace(track.ExternalUrl))
+        {
+            try { await Launcher.Default.OpenAsync(track.ExternalUrl); }
+            catch (Exception ex) { await DisplayAlert("Не удалось открыть источник", ex.Message, "OK"); }
+            return;
+        }
 #if ANDROID
         try
         {
@@ -443,5 +496,5 @@ public sealed class MainPage : ContentPage
 
     protected override void OnDisappearing() { base.OnDisappearing(); }
     sealed record Track(string Name, string Path);
-    sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl, string Permalink);
+    sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl, string Permalink, string SourceLabel, string ExternalUrl, bool CanDownload);
 }
