@@ -183,10 +183,10 @@ public sealed class MainPage : ContentPage
                         new Label { Text = "Выбери состояние — мы найдём звучание твоего вечера.", FontSize = 12, TextColor = Color.FromArgb("#C1BDCE") },
                         CreateVisualizer(),
                         moodStatus,
-                        new FlexLayout { Direction = FlexDirection.Row, Wrap = FlexWrap.Wrap, JustifyContent = FlexJustify.Start, Children =
+                        new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = new HorizontalStackLayout { Spacing = 6, Children =
                         {
                             CreateMoodButton("Night"), CreateMoodButton("Dream"), CreateMoodButton("Melancholy"), CreateMoodButton("Energy")
-                        }},
+                        }}},
                         CreateDiscoverButton()
                     }}
                 },
@@ -223,7 +223,7 @@ public sealed class MainPage : ContentPage
                         new Label { Text = "ТВОЯ МУЗЫКА — ТВОИ ПРАВИЛА", FontSize = 9, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#A99FFF") },
                         new Label { Text = "Собери свою ночную коллекцию", FontSize = 17, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
                         new Label { Text = "Добавляй любимые треки, сохраняй музыку офлайн и возвращайся к ней в любой момент.", FontSize = 11, TextColor = Color.FromArgb("#9292A4") },
-                        MakeButton("♫  Открыть медиатеку", "#302B49")
+                        new Label { Text = "Твоя коллекция всегда под рукой.", FontSize = 10, TextColor = Color.FromArgb("#77798B") }
                     }}
                 },
                 shareButton
