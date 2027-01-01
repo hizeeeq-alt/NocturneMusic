@@ -297,7 +297,7 @@ public sealed class MainPage : ContentPage
                     var artworkUrl = item.TryGetProperty("artwork", out var art) ? ReadString(art, "150x150") : "";
                     var permalink = ReadString(item, "permalink");
                     if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-                        lock (found) found.Add(new OnlineTrack("audius:" + id, name, artist, artworkUrl, permalink, "Audius · полный трек", "", true));
+                        lock (found) found.Add(new OnlineTrack(id, name, artist, artworkUrl, permalink, "Audius · полный трек", "", true));
                 }
             }
             catch { lock (errors) errors.Add("Audius"); }
@@ -336,7 +336,7 @@ public sealed class MainPage : ContentPage
         });
 
         await Task.WhenAll(audiusTask, videoTask);
-        foreach (var track in found.GroupBy(t => t.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).Take(50))
+        foreach (var track in found.GroupBy(t => t.SourceLabel + ":" + t.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).Take(50))
             searchResults.Add(track);
 
         searchStatus.Text = searchResults.Count > 0
