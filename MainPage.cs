@@ -221,31 +221,83 @@ public sealed class MainPage : ContentPage
         }};
         var searchView = new ScrollView { Content = new VerticalStackLayout
         {
-            Padding = new Thickness(20, 22, 20, 26), Spacing = 14,
+            Padding = new Thickness(18, 20, 18, 28), Spacing = 15,
             Children =
             {
                 CreateHeader(),
-                new Label { Text = "Поиск", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                searchField, searchButton,
+                new Label { Text = "Найди своё\nзвучание.", FontSize = 31, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, LineHeight = 1.02 },
+                new Label { Text = "Ищи по названию, исполнителю или настроению.", FontSize = 11, TextColor = Color.FromArgb("#9295A7") },
+                new Border
+                {
+                    Stroke = Color.FromArgb("#51477A"), StrokeThickness = 1,
+                    Background = new LinearGradientBrush(new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromArgb("#28223D"), 0),
+                        new GradientStop(Color.FromArgb("#171722"), 1)
+                    }, new Point(0,0), new Point(1,1)),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 20 },
+                    Padding = 12,
+                    Content = new VerticalStackLayout { Spacing = 9, Children =
+                    {
+                        new Label { Text = "ПОИСК МУЗЫКИ", FontSize = 9, CharacterSpacing = 1.8, TextColor = Color.FromArgb("#B7AFFF") },
+                        searchField,
+                        searchButton
+                    }}
+                },
                 MakeYandexSettingsButton(),
-                new HorizontalStackLayout { Spacing = 6, Children = { CreateQuickSearchButton("🇷🇺 Русская", "русская музыка популярные песни"), CreateQuickSearchButton("🇰🇿 Қазақша", "қазақша әндер қазақстандық әншілер"), CreateQuickSearchButton("🌍 English", "popular international music") } },
+                new Label { Text = "БЫСТРЫЙ ПОИСК", FontSize = 9, CharacterSpacing = 1.7, TextColor = Color.FromArgb("#888A9C") },
+                new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = new HorizontalStackLayout { Spacing = 7, Children =
+                {
+                    CreateQuickSearchButton("🇷🇺 Русская", "русская музыка популярные песни"),
+                    CreateQuickSearchButton("🇰🇿 Қазақша", "қазақша әндер қазақстандық әншілер"),
+                    CreateQuickSearchButton("🌍 English", "popular international music")
+                }}},
                 searchStatus,
-                new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 8, Content = onlineList, HeightRequest = 520 }
+                new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }, Padding = 8, Content = onlineList, HeightRequest = 520 }
             }
         }};
         var libraryView = new ScrollView { Content = new VerticalStackLayout
         {
-            Padding = new Thickness(20, 22, 20, 26), Spacing = 14,
+            Padding = new Thickness(18, 20, 18, 28), Spacing = 15,
             Children =
             {
                 CreateHeader(),
-                new Label { Text = "Медиатека", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                new Label { Text = "Твоя музыка всегда рядом", FontSize = 12, TextColor = Color.FromArgb("#9295A7") },
-                add,
-                new Label { Text = "Плейлисты и треки", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 8, Content = list, HeightRequest = 460 },
-                new Label { Text = "Избранное", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                new Label { Text = "Отмечай сердцем треки в плеере — они сохраняются здесь.", FontSize = 12, TextColor = Color.FromArgb("#888A9C") }
+                new Label { Text = "Твоя музыка.\nТвоя история.", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, LineHeight = 1.02 },
+                new Label { Text = "Коллекция, которая звучит именно как ты.", FontSize = 11, TextColor = Color.FromArgb("#9295A7") },
+                new Border
+                {
+                    Stroke = Color.FromArgb("#51477A"), StrokeThickness = 1,
+                    Background = new LinearGradientBrush(new GradientStopCollection
+                    {
+                        new GradientStop(Color.FromArgb("#302744"), 0),
+                        new GradientStop(Color.FromArgb("#171722"), 1)
+                    }, new Point(0,0), new Point(1,1)),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 20 },
+                    Padding = 16,
+                    Content = new VerticalStackLayout { Spacing = 8, Children =
+                    {
+                        new Label { Text = "ТВОЯ КОЛЛЕКЦИЯ", FontSize = 9, CharacterSpacing = 1.8, TextColor = Color.FromArgb("#B7AFFF") },
+                        new Label { Text = "Сохраняй моменты в музыке.", FontSize = 19, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                        new Label { Text = "Добавляй любимые аудиофайлы и возвращайся к ним офлайн.", FontSize = 11, TextColor = Color.FromArgb("#B0ADBD") },
+                        add
+                    }}
+                },
+                new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Children =
+                {
+                    new Label { Text = "Треки", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                    new Label { Text = "LOCAL LIBRARY", FontSize = 8, CharacterSpacing = 1.2, TextColor = Color.FromArgb("#77738E"), VerticalTextAlignment = TextAlignment.Center }
+                }},
+                new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }, Padding = 8, Content = list, HeightRequest = 400 },
+                new Border
+                {
+                    Stroke = Color.FromArgb("#29283A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#12131D"),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 14,
+                    Content = new VerticalStackLayout { Spacing = 6, Children =
+                    {
+                        new Label { Text = "♡  ИЗБРАННОЕ", FontSize = 10, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#B7AFFF") },
+                        new Label { Text = "Отмечай любимые треки сердцем в плеере — они будут доступны в твоей коллекции.", FontSize = 11, TextColor = Color.FromArgb("#9295A7") }
+                    }}
+                }
             }
         }};
         var pages = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) }, BackgroundColor = Color.FromArgb("#08090D") };
