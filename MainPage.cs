@@ -195,7 +195,7 @@ public sealed class MainPage : ContentPage
             Padding = new Thickness(20, 22, 20, 26), Spacing = 14,
             Children =
             {
-                header,
+                CreateHeader(),
                 new Label { Text = "Медиатека", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
                 new Label { Text = "Твоя музыка всегда рядом", FontSize = 12, TextColor = Color.FromArgb("#9295A7") },
                 add,
