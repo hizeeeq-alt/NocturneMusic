@@ -1120,19 +1120,27 @@ public sealed class MainPage : ContentPage
     {
         favoriteTracks.Clear();
         favorites.Clear();
-        try
+        var savedFavorites = Preferences.Default.Get("favorites", "");
+        if (savedFavorites.TrimStart().StartsWith("[", StringComparison.Ordinal))
         {
-            var json = Preferences.Default.Get("favorites", "");
-            var items = JsonSerializer.Deserialize<List<FavoriteItem>>(json);
-            if (items is not null)
-                foreach (var item in items)
-                {
-                    if (string.IsNullOrWhiteSpace(item.Key)) continue;
-                    favoriteTracks.Add(item);
-                    favorites.Add(item.Key);
-                }
+            try
+            {
+                var items = JsonSerializer.Deserialize<List<FavoriteItem>>(savedFavorites);
+                if (items is not null)
+                    foreach (var item in items)
+                    {
+                        if (string.IsNullOrWhiteSpace(item.Key)) continue;
+                        favoriteTracks.Add(item);
+                        favorites.Add(item.Key);
+                    }
+            }
+            catch { }
         }
-        catch { }
+        else
+        {
+            foreach (var key in savedFavorites.Split('|', StringSplitOptions.RemoveEmptyEntries))
+                favorites.Add(key);
+        }
         foreach (var key in Preferences.Default.Get("favorite_keys", "").Split('|', StringSplitOptions.RemoveEmptyEntries))
             favorites.Add(key);
         foreach (var key in favorites.ToArray())
