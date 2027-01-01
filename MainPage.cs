@@ -146,25 +146,23 @@ public sealed class MainPage : ContentPage
         };
         var shareButton = MakeButton("↗  Поделиться тем, что слушаю", "#252637");
         shareButton.Clicked += async (_, _) => await ShareCurrentTrack();
+        var greeting = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        greeting.Add(new VerticalStackLayout { Spacing = 3, Children =
+        {
+            new Label { Text = "ТВОЯ НОЧЬ. ТВОЙ ЗВУК.", FontSize = 9, CharacterSpacing = 2.2, TextColor = Color.FromArgb("#A99FFF") },
+            new Label { Text = "Погрузись в музыку", FontSize = 27, FontAttributes = FontAttributes.Bold, TextColor = Colors.White }
+        }}, 0);
+        greeting.Add(new Border { WidthRequest = 42, HeightRequest = 42, Stroke = Color.FromArgb("#39334F"), BackgroundColor = Color.FromArgb("#191824"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 21 }, Content = new Label { Text = "☾", FontSize = 23, TextColor = Color.FromArgb("#C5BBFF"), HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center } }, 1);
+        var playerHeading = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+        playerHeading.Add(new Label { Text = "Продолжить звучание", FontSize = 19, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, VerticalTextAlignment = TextAlignment.Center }, 0);
+        playerHeading.Add(new Label { Text = "PLAYER", FontSize = 9, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#77738E"), VerticalTextAlignment = TextAlignment.Center }, 1);
         var homeView = new ScrollView { Content = new VerticalStackLayout
         {
             Padding = new Thickness(18, 20, 18, 30), Spacing = 18,
             Children =
             {
                 CreateHeader(),
-                new Grid
-                {
-                    ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
-                    Children =
-                    {
-                        new VerticalStackLayout { Spacing = 3, Children =
-                        {
-                            new Label { Text = "ТВОЯ НОЧЬ. ТВОЙ ЗВУК.", FontSize = 9, CharacterSpacing = 2.2, TextColor = Color.FromArgb("#A99FFF") },
-                            new Label { Text = "Погрузись в музыку", FontSize = 27, FontAttributes = FontAttributes.Bold, TextColor = Colors.White }
-                        }},
-                        new Border { GridColumn = 1, WidthRequest = 42, HeightRequest = 42, Stroke = Color.FromArgb("#39334F"), BackgroundColor = Color.FromArgb("#191824"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 21 }, Content = new Label { Text = "☾", FontSize = 23, TextColor = Color.FromArgb("#C5BBFF"), HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center } }
-                    }
-                },
+                greeting,
                 new Border
                 {
                     Stroke = Color.FromArgb("#55477D"), StrokeThickness = 1,
@@ -190,15 +188,7 @@ public sealed class MainPage : ContentPage
                         CreateDiscoverButton()
                     }}
                 },
-                new Grid
-                {
-                    ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
-                    Children =
-                    {
-                        new Label { Text = "Продолжить звучание", FontSize = 19, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, VerticalTextAlignment = TextAlignment.Center },
-                        new Label { Text = "PLAYER", FontSize = 9, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#77738E"), VerticalTextAlignment = TextAlignment.Center, GridColumn = 1 }
-                    }
-                },
+                playerHeading,
                 playerCard,
                 new VerticalStackLayout { Spacing = 10, Children =
                 {
