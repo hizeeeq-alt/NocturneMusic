@@ -44,6 +44,7 @@ jobs:
       - name: Build signed APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          JAVA_TOOL_OPTIONS: -Xmx4g
         run: |
           dotnet publish NocturneMusic.csproj -f net8.0-android -c Release \
             -p:AndroidPackageFormat=apk \
