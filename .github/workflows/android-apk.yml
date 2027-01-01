@@ -47,6 +47,8 @@ jobs:
           JAVA_TOOL_OPTIONS: -Xmx4g
         run: |
           dotnet publish NocturneMusic.csproj -f net8.0-android -c Release \
+            -p:RunAOTCompilation=false \
+            -p:AndroidEnableProfiledAot=false \
             -p:AndroidPackageFormat=apk \
             -p:AndroidSdkDirectory=$ANDROID_SDK_ROOT \
             -p:JavaSdkDirectory=$JAVA_HOME \
