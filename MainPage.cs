@@ -82,6 +82,10 @@ public sealed class MainPage : ContentPage
             ClearButtonVisibility = ClearButtonVisibility.WhileEditing
         };
         searchEntry.Completed += async (_, _) => await SearchMusic();
+        var clearSearchButton = new Button { Text = "×", FontSize = 25, TextColor = Color.FromArgb("#C9C7D5"), BackgroundColor = Color.FromArgb("#252637"), WidthRequest = 48, HeightRequest = 48, Padding = 0, CornerRadius = 12 };
+        clearSearchButton.Clicked += (_, _) => { searchEntry.Text = ""; searchResults.Clear(); searchStatus.Text = "Введи название песни или исполнителя"; searchEntry.Focus(); };
+        var searchField = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 6 };
+        searchField.Add(searchEntry, 0); searchField.Add(clearSearchButton, 1);
         var searchButton = MakeButton("⌕  Найти музыку", "#7667F5");
         searchButton.Clicked += async (_, _) => await SearchMusic();
         var spotifySearchButton = MakeButton("♫  Искать в Spotify", "#1D3D2A");
@@ -175,7 +179,7 @@ public sealed class MainPage : ContentPage
             {
                 header,
                 new Label { Text = "Поиск", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                searchEntry, searchButton, spotifySearchButton,
+                searchField, searchButton, spotifySearchButton,
                 new HorizontalStackLayout { Spacing = 6, Children = { CreateQuickSearchButton("🇷🇺 Русская", "русская музыка популярные песни"), CreateQuickSearchButton("🇰🇿 Қазақша", "қазақша әндер қазақстандық әншілер"), CreateQuickSearchButton("🌍 English", "popular international music") } },
                 searchStatus,
                 new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 8, Content = onlineList, HeightRequest = 520 }
@@ -333,6 +337,32 @@ public sealed class MainPage : ContentPage
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
 
+        var appleTask = Task.Run(async () =>
+        {
+            foreach (var country in new[] { "RU", "KZ" })
+            {
+                try
+                {
+                    var url = $"https://itunes.apple.com/search?term={Uri.EscapeDataString(query)}&country={country}&media=music&entity=song&limit=35";
+                    using var response = await Http.GetAsync(url);
+                    response.EnsureSuccessStatusCode();
+                    using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                    if (!json.RootElement.TryGetProperty("results", out var data) || data.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var item in data.EnumerateArray())
+                    {
+                        var id = item.TryGetProperty("trackId", out var idValue) ? idValue.ToString() : "";
+                        var name = ReadString(item, "trackName");
+                        var artist = ReadString(item, "artistName");
+                        var preview = ReadString(item, "previewUrl");
+                        var art = ReadString(item, "artworkUrl100");
+                        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name) && Uri.TryCreate(preview, UriKind.Absolute, out _))
+                            lock (found) found.Add(new OnlineTrack("itunes:" + id, name, artist, art, "", "Apple Music · фрагмент 30 сек.", preview, "", true));
+                    }
+                }
+                catch { }
+            }
+        });
+
         var audiusTask = Task.Run(async () =>
         {
             try
@@ -350,7 +380,7 @@ public sealed class MainPage : ContentPage
                     var artworkUrl = item.TryGetProperty("artwork", out var art) ? ReadString(art, "150x150") : "";
                     var permalink = ReadString(item, "permalink");
                     if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-                        lock (found) found.Add(new OnlineTrack(id, name, artist, artworkUrl, permalink, "Audius · полный трек", "", true));
+                        lock (found) found.Add(new OnlineTrack(id, name, artist, artworkUrl, permalink, "Audius · полный трек", "", "", true));
                 }
             }
             catch { lock (errors) errors.Add("Audius"); }
@@ -379,7 +409,7 @@ public sealed class MainPage : ContentPage
                             foreach (var thumb in thumbs.EnumerateArray())
                                 if (ReadString(thumb, "quality") is "medium" or "high") { artworkUrl = ReadString(thumb, "url"); break; }
                         if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-                            lock (found) found.Add(new OnlineTrack("youtube:" + id, name, artist, artworkUrl, "", "YouTube · открыть источник", "https://www.youtube.com/watch?v=" + Uri.EscapeDataString(id), false));
+                            lock (found) found.Add(new OnlineTrack("youtube:" + id, name, artist, artworkUrl, "", "YouTube · открыть источник", "", "https://www.youtube.com/watch?v=" + Uri.EscapeDataString(id), false));
                     }
                     return;
                 }
@@ -388,7 +418,7 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask);
+        await Task.WhenAll(audiusTask, videoTask, appleTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(t => t.CanDownload).First())
@@ -435,7 +465,7 @@ public sealed class MainPage : ContentPage
             var path = Path.Combine(FileSystem.AppDataDirectory, $"{safeName}-{track.Id.Replace(':', '_')}.mp3");
             if (!File.Exists(path))
             {
-                using var response = await Http.GetAsync($"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream", HttpCompletionOption.ResponseHeadersRead);
+                using var response = await Http.GetAsync(!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream", HttpCompletionOption.ResponseHeadersRead);
                 response.EnsureSuccessStatusCode();
                 await using var input = await response.Content.ReadAsStreamAsync();
                 await using var output = File.Create(path);
@@ -466,7 +496,7 @@ public sealed class MainPage : ContentPage
         {
             Stop();
             player = new MediaPlayer();
-            player.SetDataSource($"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
+            player.SetDataSource(!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
             player.Prepared += (_, _) => MainThread.BeginInvokeOnMainThread(() => player?.Start());
             player.Error += (_, args) => MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", $"Не удалось открыть «{track.Title}». Попробуй другой трек.", "OK"));
             player.PrepareAsync();
@@ -572,5 +602,5 @@ public sealed class MainPage : ContentPage
 
     protected override void OnDisappearing() { base.OnDisappearing(); }
     sealed record Track(string Name, string Path);
-    sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl, string Permalink, string SourceLabel, string ExternalUrl, bool CanDownload);
+    sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl, string Permalink, string SourceLabel, string StreamUrl, string ExternalUrl, bool CanDownload);
 }
