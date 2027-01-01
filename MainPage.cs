@@ -527,7 +527,7 @@ public sealed class MainPage : ContentPage
         if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(ts) || string.IsNullOrWhiteSpace(salt))
             throw new InvalidOperationException("Не удалось получить параметры аудиопотока Яндекс Музыки.");
         var signatureInput = "XGRlBW9FXlekgbPrRHuSiA" + path.TrimStart('/') + salt;
-        var signature = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(signatureInput))).ToLowerInvariant();
+        var signature = Convert.ToHexString(MD5.HashData(System.Text.Encoding.UTF8.GetBytes(signatureInput))).ToLowerInvariant();
         return "https://" + host + "/get-mp3/" + signature + "/" + ts + path;
     }
 
