@@ -23,7 +23,7 @@ export default {
       const raw = payload?.result?.tracks?.results || [];
       const tracks = raw.slice(0, 30).map(track => {
         const artists = Array.isArray(track.artists) ? track.artists.map(a => a.name).filter(Boolean) : [];
-        const cover = track.coverUri ? "https://" + String(track.coverUri).replace(/^https?:\\/\\//, "").replace("%%", "400x400") : "";
+        const cover = track.coverUri ? "https://" + String(track.coverUri).replace(/^https?:\/\//, "").replace("%%", "400x400") : "";
         return { id: String(track.id ?? ""), title: String(track.title ?? ""), artist: artists.join(", "), coverUrl: cover, trackUrl: track.id ? "https://music.yandex.ru/track/" + encodeURIComponent(String(track.id)) : "" };
       }).filter(track => track.id && track.title);
       return Response.json({ tracks }, { headers: cors });
