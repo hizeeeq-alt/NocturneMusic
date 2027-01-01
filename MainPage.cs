@@ -18,7 +18,7 @@ namespace NocturneMusic;
 public sealed class MainPage : ContentPage
 {
     const string AudiusApi = "https://discoveryprovider.audius.co/v1";
-    // User-provided Yandex Music OAuth token. It is embedded in the APK by explicit user choice.
+    // Each user stores their own Yandex Music OAuth token locally on this device.
     static string YandexToken => Preferences.Default.Get("yandex_token", "");
     static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
@@ -184,6 +184,7 @@ public sealed class MainPage : ContentPage
                 header,
                 new Label { Text = "Поиск", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
                 searchField, searchButton,
+                MakeYandexSettingsButton(),
                 new HorizontalStackLayout { Spacing = 6, Children = { CreateQuickSearchButton("🇷🇺 Русская", "русская музыка популярные песни"), CreateQuickSearchButton("🇰🇿 Қазақша", "қазақша әндер қазақстандық әншілер"), CreateQuickSearchButton("🌍 English", "popular international music") } },
                 searchStatus,
                 new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 8, Content = onlineList, HeightRequest = 520 }
@@ -388,7 +389,7 @@ public sealed class MainPage : ContentPage
             catch { lock (errors) errors.Add("Audius"); }
         });
 
-        var yandexTask = SearchYandexAsync(query, found, errors);
+        var yandexTask = string.IsNullOrWhiteSpace(YandexToken) ? Task.CompletedTask : SearchYandexAsync(query, found, errors);
 
         var videoTask = Task.Run(async () =>
         {
@@ -456,6 +457,86 @@ public sealed class MainPage : ContentPage
     }
 
 
+
+    Button MakeYandexSettingsButton()
+    {
+        var button = MakeButton(string.IsNullOrWhiteSpace(YandexToken) ? "Подключить Яндекс Музыку · свой токен" : "Яндекс Музыка · токен подключён ⚙", "#252637");
+        button.Clicked += async (_, _) => await ConfigureYandexTokenAsync();
+        return button;
+    }
+
+    async Task ConfigureYandexTokenAsync()
+    {
+        var tokenEntry = new Entry
+        {
+            Placeholder = "Вставь свой OAuth-токен",
+            IsPassword = true,
+            TextColor = Colors.White,
+            PlaceholderColor = Color.FromArgb("#77798B"),
+            BackgroundColor = Color.FromArgb("#171824")
+        };
+        var info = new Label
+        {
+            Text = "Токен нужен для поиска и доступа к Яндекс Музыке. Получай его только в своём аккаунте и никому не отправляй. Он сохранится только на этом устройстве.",
+            TextColor = Color.FromArgb("#B8B7C5"),
+            FontSize = 12
+        };
+        var status = new Label { Text = string.IsNullOrWhiteSpace(YandexToken) ? "Не подключено" : "Токен сохранён на этом устройстве", TextColor = Color.FromArgb("#A99FFF"), FontSize = 11 };
+        var save = MakeButton("Проверить и сохранить", "#7667F5");
+        var remove = MakeButton("Удалить токен", "#252637");
+        var cancel = MakeButton("Закрыть", "#20212B");
+        var page = new ContentPage
+        {
+            Title = "Яндекс Музыка",
+            BackgroundColor = Color.FromArgb("#090A10"),
+            Content = new VerticalStackLayout
+            {
+                Padding = 22,
+                Spacing = 16,
+                Children =
+                {
+                    new Label { Text = "Подключение Яндекс Музыки", FontSize = 23, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                    info, tokenEntry, status, save, remove, cancel
+                }
+            }
+        };
+        save.Clicked += async (_, _) =>
+        {
+            var token = tokenEntry.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(token)) { status.Text = "Сначала вставь OAuth-токен."; return; }
+            save.IsEnabled = false;
+            status.Text = "Проверяем токен…";
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.music.yandex.net/account/status");
+                request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + token);
+                request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", "YandexMusicAndroid/24023621");
+                request.Headers.TryAddWithoutValidation("User-Agent", "NocturneMusic/1.0");
+                using var response = await Http.SendAsync(request);
+                if (!response.IsSuccessStatusCode)
+                {
+                    status.Text = "Токен не принят (HTTP " + (int)response.StatusCode + "). Проверь его и попробуй снова.";
+                    return;
+                }
+                Preferences.Default.Set("yandex_token", token);
+                status.Text = "Подключено! Токен сохранён на устройстве.";
+                await DisplayAlert("Яндекс Музыка", "Токен проверен и сохранён. Теперь поиск будет учитывать Яндекс Музыку.", "Отлично");
+                await Navigation.PopModalAsync();
+            }
+            catch (Exception ex) { status.Text = "Не удалось проверить токен: " + ex.Message; }
+            finally { save.IsEnabled = true; }
+        };
+        remove.Clicked += async (_, _) =>
+        {
+            Preferences.Default.Remove("yandex_token");
+            status.Text = "Токен удалён с устройства.";
+            tokenEntry.Text = "";
+            await DisplayAlert("Яндекс Музыка", "Локальный токен удалён.", "OK");
+            await Navigation.PopModalAsync();
+        };
+        cancel.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        await Navigation.PushModalAsync(page);
+    }
 
     async Task SearchYandexAsync(string query, List<OnlineTrack> found, List<string> errors)
     {
