@@ -638,6 +638,7 @@ public sealed class MainPage : ContentPage
             await Navigation.PopModalAsync();
         };
         cancel.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        Grid.SetRow(playerContent, 1);
         await Navigation.PushModalAsync(page);
     }
 
@@ -987,6 +988,23 @@ public sealed class MainPage : ContentPage
         favorite.Clicked += (_, _) => { ToggleFavorite(); favorite.Text = favoriteButton.Text; };
         var close = MakeButton("⌄", "#252637");
         close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        var playerHeader = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Children =
+        {
+            new Label { Text = "NOW PLAYING", FontSize = 10, CharacterSpacing = 2.4, TextColor = Color.FromArgb("#B7AFFF"), VerticalTextAlignment = TextAlignment.Center },
+            close
+        }};
+        var playerContent = new ScrollView { Content = new VerticalStackLayout
+        {
+            Spacing = 22, Padding = new Thickness(0, 18, 0, 0), VerticalOptions = LayoutOptions.Center,
+            Children =
+            {
+                coverFrame,
+                new VerticalStackLayout { Spacing = 7, Children = { title, artist } },
+                new BoxView { HeightRequest = 2, BackgroundColor = Color.FromArgb("#3B354F"), Margin = new Thickness(8, 0) },
+                controls, favorite, lyrics,
+                new Label { Text = "Ночь звучит по-своему.", FontSize = 11, TextColor = Color.FromArgb("#77758B"), HorizontalTextAlignment = TextAlignment.Center }
+            }
+        }};
         var page = new ContentPage
         {
             Background = new LinearGradientBrush(new GradientStopCollection
@@ -999,26 +1017,7 @@ public sealed class MainPage : ContentPage
             {
                 Padding = new Thickness(22, 18, 22, 28),
                 RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) },
-                Children =
-                {
-                    new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Children =
-                    {
-                        new Label { Text = "NOW PLAYING", FontSize = 10, CharacterSpacing = 2.4, TextColor = Color.FromArgb("#B7AFFF"), VerticalTextAlignment = TextAlignment.Center },
-                        close
-                    }},
-                    new ScrollView { GridRow = 1, Content = new VerticalStackLayout
-                    {
-                        Spacing = 22, Padding = new Thickness(0, 18, 0, 0), VerticalOptions = LayoutOptions.Center,
-                        Children =
-                        {
-                            coverFrame,
-                            new VerticalStackLayout { Spacing = 7, Children = { title, artist } },
-                            new BoxView { HeightRequest = 2, BackgroundColor = Color.FromArgb("#3B354F"), Margin = new Thickness(8, 0) },
-                            controls, favorite, lyrics,
-                            new Label { Text = "Ночь звучит по-своему.", FontSize = 11, TextColor = Color.FromArgb("#77758B"), HorizontalTextAlignment = TextAlignment.Center }
-                        }
-                    }}
-                }
+                Children = { playerHeader, playerContent }
             }
         };
         await Navigation.PushModalAsync(page);
