@@ -477,9 +477,38 @@ public sealed class MainPage : ContentPage
         };
         var info = new Label
         {
-            Text = "Токен нужен для поиска и доступа к Яндекс Музыке. Получай его только в своём аккаунте и никому не отправляй. Он сохранится только на этом устройстве.",
+            Text = "Подключи свой аккаунт Яндекса. Токен будет храниться только на этом устройстве в защищённом хранилище Android. Никому не отправляй его и не вставляй в публичные чаты.",
             TextColor = Color.FromArgb("#B8B7C5"),
             FontSize = 12
+        };
+        var guide = new Label
+        {
+            Text = "КАК ПОЛУЧИТЬ ТОКЕН\\n1. Открой Яндекс OAuth и войди в свой аккаунт.\\n2. Создай OAuth-приложение для доступа к API или отладки.\\n3. Укажи Redirect URI: https://oauth.yandex.ru/verification_code.\\n4. Скопируй Client ID созданного приложения.\\n5. Открой ссылку авторизации ниже, заменив CLIENT_ID на свой идентификатор.\\n6. Разреши доступ. После перенаправления найди в адресе access_token= и скопируй значение до следующего символа &.\\n7. Вернись сюда, вставь токен и нажми «Проверить и сохранить».\\n\\nВажно: музыкальный API Яндекса не является публичным стабильным API. Даже корректный OAuth-токен может не получить нужный доступ.",
+            TextColor = Color.FromArgb("#D0CEDA"),
+            FontSize = 12
+        };
+        var createOAuth = MakeButton("1 · Создать OAuth-приложение", "#252637");
+        var docsOAuth = MakeButton("Инструкция Яндекса по токенам", "#20212B");
+        var clientIdEntry = new Entry
+        {
+            Placeholder = "Вставь свой Client ID",
+            TextColor = Colors.White,
+            PlaceholderColor = Color.FromArgb("#77798B"),
+            BackgroundColor = Color.FromArgb("#171824")
+        };
+        var authorize = MakeButton("2 · Открыть страницу получения токена", "#4C438F");
+        createOAuth.Clicked += async (_, _) => await Launcher.OpenAsync("https://oauth.yandex.ru/client/new/");
+        docsOAuth.Clicked += async (_, _) => await Launcher.OpenAsync("https://yandex.ru/dev/id/doc/ru/tokens/debug-token");
+        authorize.Clicked += async (_, _) =>
+        {
+            var clientId = clientIdEntry.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(clientId))
+            {
+                await DisplayAlert("Нужен Client ID", "Сначала создай OAuth-приложение и вставь его Client ID.", "OK");
+                return;
+            }
+            var authUrl = "https://oauth.yandex.ru/authorize?response_type=token&client_id=" + Uri.EscapeDataString(clientId);
+            await Launcher.OpenAsync(authUrl);
         };
         var status = new Label { Text = string.IsNullOrWhiteSpace(YandexToken) ? "Не подключено" : "Токен сохранён на этом устройстве", TextColor = Color.FromArgb("#A99FFF"), FontSize = 11 };
         var save = MakeButton("Проверить и сохранить", "#7667F5");
@@ -496,7 +525,7 @@ public sealed class MainPage : ContentPage
                 Children =
                 {
                     new Label { Text = "Подключение Яндекс Музыки", FontSize = 23, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                    info, tokenEntry, status, save, remove, cancel
+                    info, guide, createOAuth, docsOAuth, clientIdEntry, authorize, tokenEntry, status, save, remove, cancel
                 }
             }
         };
