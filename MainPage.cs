@@ -16,7 +16,7 @@ public sealed class MainPage : ContentPage
 {
     const string AudiusApi = "https://discoveryprovider.audius.co/v1";
     // Set after deploying cloudflare/yandex-worker. Never put the Yandex OAuth token in this app.
-    const string YandexWorkerUrl = "";
+    const string YandexWorkerUrl = ""; // Filled with the deployed Workers URL before enabling Yandex search.
     static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
