@@ -50,6 +50,7 @@ jobs:
             -p:RunAOTCompilation=false \
             -p:AndroidEnableProfiledAot=false \
             -p:AndroidPackageFormat=apk \
+            -p:AndroidSupportedAbis=arm64-v8a \
             -p:AndroidSdkDirectory=$ANDROID_SDK_ROOT \
             -p:JavaSdkDirectory=$JAVA_HOME \
             -p:AndroidKeyStore=true \
