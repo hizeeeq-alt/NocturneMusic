@@ -181,7 +181,7 @@ public sealed class MainPage : ContentPage
             Padding = new Thickness(20, 22, 20, 26), Spacing = 14,
             Children =
             {
-                header,
+                CreateHeader(),
                 new Label { Text = "Поиск", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
                 searchField, searchButton,
                 MakeYandexSettingsButton(),
