@@ -427,8 +427,22 @@ public sealed class MainPage : ContentPage
             .ToList();
         foreach (var track in unique) searchResults.Add(track);
 
+        // Sefon.pro blocks automated requests (HTTP 403), so provide its direct search page.
+        // Do not scrape protected audio URLs or claim in-app playback for this source.
+        var sefonSearchUrl = "https://sefon.pro/search/?q=" + Uri.EscapeDataString(query);
+        searchResults.Add(new OnlineTrack(
+            "sefon-search:" + Guid.NewGuid().ToString("N"),
+            "Искать «" + query + "» на Sefon.pro",
+            "Откроется каталог Sefon.pro в браузере",
+            "",
+            "",
+            "Sefon.pro · внешний поиск",
+            "",
+            sefonSearchUrl,
+            false));
+
         var playableCount = unique.Count(t => t.CanDownload);
-        var externalCount = unique.Count - playableCount;
+        var externalCount = unique.Count - playableCount + 1;
         searchStatus.Text = unique.Count > 0
             ? $"Найдено: {unique.Count} · доступны для воспроизведения: {playableCount} · внешние: {externalCount}"
             : "Ничего не найдено. Попробуй другой запрос.";
