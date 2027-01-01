@@ -19,7 +19,7 @@ public sealed class MainPage : ContentPage
 {
     const string AudiusApi = "https://discoveryprovider.audius.co/v1";
     // User-provided Yandex Music OAuth token. It is embedded in the APK by explicit user choice.
-    const string YandexToken = "y0__wgBENjioLgEGN74BiC7vd-jGCCsEGXB8K1HTNRKitCNBM9oAygs";
+    static string YandexToken => Preferences.Default.Get("yandex_token", "");
     static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
@@ -33,6 +33,8 @@ public sealed class MainPage : ContentPage
     readonly HashSet<string> favorites = new();
     string currentTrackKey = "";
     string currentShareUrl = "";
+    string currentTrackTitle = "";
+    string currentTrackArtist = "";
     readonly Entry searchEntry;
     readonly Label searchStatus;
     readonly Label moodStatus = new() { Text = "ТВОЁ НАСТРОЕНИЕ: NIGHT", FontSize = 10, CharacterSpacing = 1.6, TextColor = Color.FromArgb("#B7AFFF") };
@@ -53,6 +55,8 @@ public sealed class MainPage : ContentPage
         artwork = new Microsoft.Maui.Controls.Image { Aspect = Aspect.AspectFill, HeightRequest = 112, WidthRequest = 112 };
         favoriteButton = MakeButton("♡  В избранное", "#252637");
         favoriteButton.Clicked += (_, _) => ToggleFavorite();
+        var lyricsButton = MakeButton("♫  Текст песни", "#252637");
+        lyricsButton.Clicked += async (_, _) => await ShowLyricsAsync();
 
         var add = MakeButton("＋  Добавить музыку", "#7667F5");
         add.Clicked += async (_, _) => await AddTrack();
@@ -135,7 +139,8 @@ public sealed class MainPage : ContentPage
                 {
                     new Label { Text = "СЕЙЧАС ИГРАЕТ", FontSize = 9, CharacterSpacing = 2, TextColor = Color.FromArgb("#A99FFF") },
                     new HorizontalStackLayout { Spacing = 12, Children = { artwork, new VerticalStackLayout { Spacing = 7, VerticalOptions = LayoutOptions.Center, Children = { nowPlaying, favoriteButton } } } },
-                    controls
+                    controls,
+                    lyricsButton
                 }
             }
         };
@@ -600,6 +605,8 @@ public sealed class MainPage : ContentPage
             player.Error += (_, args) => MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", $"Не удалось открыть «{track.Title}». Попробуй другой трек.", "OK"));
             player.PrepareAsync();
             nowPlaying.Text = $"{track.Title} — {track.Artist}";
+            currentTrackTitle = track.Title;
+            currentTrackArtist = track.Artist;
             currentTrackKey = track.Id;
             currentShareUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal) ? track.ExternalUrl : (string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink);
             artwork.Source = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artUri) ? ImageSource.FromUri(artUri) : null;
@@ -648,6 +655,8 @@ public sealed class MainPage : ContentPage
             player.Prepare();
             player.Start();
             nowPlaying.Text = track.Name;
+            currentTrackTitle = track.Name;
+            currentTrackArtist = "";
             currentTrackKey = track.Path;
             currentShareUrl = "";
             artwork.Source = null;
@@ -673,9 +682,62 @@ public sealed class MainPage : ContentPage
 #endif
         nowPlaying.Text = "Ничего не играет";
         currentTrackKey = "";
+        currentTrackTitle = "";
+        currentTrackArtist = "";
         currentShareUrl = "";
         artwork.Source = null;
         UpdateFavoriteButton();
+    }
+
+    async Task ShowLyricsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(currentTrackTitle))
+        {
+            await DisplayAlert("Текст песни", "Сначала включи песню.", "OK");
+            return;
+        }
+        try
+        {
+            var url = "https://lrclib.net/api/get?track_name=" + Uri.EscapeDataString(currentTrackTitle) + "&artist_name=" + Uri.EscapeDataString(currentTrackArtist);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("User-Agent", "NocturneMusic/0.3.0 (Android music player)");
+            using var response = await Http.SendAsync(request);
+            if (!response.IsSuccessStatusCode)
+            {
+                await DisplayAlert("Текст песни", "Для этого трека текст пока не найден.", "OK");
+                return;
+            }
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var lyrics = ReadString(json.RootElement, "syncedLyrics");
+            if (string.IsNullOrWhiteSpace(lyrics)) lyrics = ReadString(json.RootElement, "plainLyrics");
+            if (string.IsNullOrWhiteSpace(lyrics))
+            {
+                await DisplayAlert("Текст песни", "Для этого трека текст пока не найден.", "OK");
+                return;
+            }
+            var close = MakeButton("Закрыть", "#514A82");
+            close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+            await Navigation.PushModalAsync(new ContentPage
+            {
+                Title = "Текст песни",
+                BackgroundColor = Color.FromArgb("#090A10"),
+                Content = new ScrollView { Content = new VerticalStackLayout
+                {
+                    Padding = 20,
+                    Spacing = 14,
+                    Children =
+                    {
+                        new Label { Text = currentTrackTitle + (string.IsNullOrWhiteSpace(currentTrackArtist) ? "" : "\\n" + currentTrackArtist), TextColor = Colors.White, FontSize = 22, FontAttributes = FontAttributes.Bold },
+                        new Editor { Text = lyrics, IsReadOnly = true, AutoSize = EditorAutoSizeOption.TextChanges, BackgroundColor = Color.FromArgb("#151621"), TextColor = Color.FromArgb("#E8E6F2"), FontSize = 15, MinimumHeightRequest = 360 },
+                        close
+                    }
+                }}
+            });
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlert("Текст песни", "Не удалось загрузить текст: " + ex.Message, "OK");
+        }
     }
 
     void ToggleFavorite()
