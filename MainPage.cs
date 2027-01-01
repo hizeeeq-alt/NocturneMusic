@@ -84,6 +84,8 @@ public sealed class MainPage : ContentPage
         searchEntry.Completed += async (_, _) => await SearchMusic();
         var searchButton = MakeButton("⌕  Найти музыку", "#7667F5");
         searchButton.Clicked += async (_, _) => await SearchMusic();
+        var spotifySearchButton = MakeButton("♫  Искать в Spotify", "#1D3D2A");
+        spotifySearchButton.Clicked += async (_, _) => await OpenSpotifySearch(searchEntry.Text ?? "");
         searchStatus = new Label { Text = "Поиск по каталогу Audius", FontSize = 11, TextColor = Color.FromArgb("#888A9C") };
 
         onlineList = new CollectionView
@@ -106,7 +108,13 @@ public sealed class MainPage : ContentPage
             var download = new Button { Text = "↓", TextColor = Colors.White, BackgroundColor = Color.FromArgb("#252637"), CornerRadius = 10, WidthRequest = 46, HeightRequest = 42, Padding = 0 };
             download.SetBinding(IsEnabledProperty, new Binding(nameof(OnlineTrack.CanDownload)));
             download.Clicked += async (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t && t.CanDownload) await DownloadTrack(t); };
-            var buttons = new HorizontalStackLayout { Spacing = 6, Children = { playOnline, download } };
+            var spotify = new Button { Text = "S", TextColor = Color.FromArgb("#10130F"), BackgroundColor = Color.FromArgb("#1ED760"), CornerRadius = 10, WidthRequest = 42, HeightRequest = 42, Padding = 0, FontAttributes = FontAttributes.Bold };
+            spotify.Clicked += async (sender, _) =>
+            {
+                if (sender is Button b && b.BindingContext is OnlineTrack t)
+                    await OpenSpotifySearch(t.Title + " " + t.Artist);
+            };
+            var buttons = new HorizontalStackLayout { Spacing = 6, Children = { playOnline, download, spotify } };
             var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8, Padding = new Thickness(10, 8) };
             grid.Add(textStack, 0); grid.Add(buttons, 1);
             return new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#151621"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 }, Content = grid, Margin = new Thickness(0, 4) };
@@ -182,7 +190,7 @@ public sealed class MainPage : ContentPage
                 MakeButton("↗  Поделиться тем, что слушаю", "#252637"),
                 add,
                 new Label { Text = "ПОИСК МУЗЫКИ", FontSize = 11, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF"), Margin = new Thickness(0, 8, 0, 0) },
-                searchEntry, searchButton,
+                searchEntry, searchButton, spotifySearchButton,
                 new HorizontalStackLayout { Spacing = 7, Children = { CreateQuickSearchButton("🇷🇺 Русская", "русская музыка популярные песни"), CreateQuickSearchButton("🇰🇿 Қазақша", "қазақша әндер қазақстандық әншілер"), CreateQuickSearchButton("🌍 English", "popular international music") } },
                 searchStatus,
                 new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#10111A"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Padding = 8, Content = onlineList, HeightRequest = 360 },
@@ -362,6 +370,18 @@ public sealed class MainPage : ContentPage
             : "Ничего не найдено. Попробуй другой запрос.";
         if (searchResults.Count == 0 && errors.Count == 2)
             searchStatus.Text = "Источники временно недоступны. Попробуй позже.";
+    }
+
+    async Task OpenSpotifySearch(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            await DisplayAlert("Spotify", "Сначала введи название песни или исполнителя.", "OK");
+            return;
+        }
+        var url = "https://open.spotify.com/search/" + Uri.EscapeDataString(query.Trim());
+        try { await Launcher.Default.OpenAsync(url); }
+        catch (Exception ex) { await DisplayAlert("Не удалось открыть Spotify", ex.Message, "OK"); }
     }
 
     static string NormalizeTrackText(string value) =>
