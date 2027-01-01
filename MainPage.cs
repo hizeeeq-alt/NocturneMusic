@@ -182,7 +182,9 @@ public sealed class MainPage : ContentPage
                 MakeButton("↗  Поделиться тем, что слушаю", "#252637"),
                 add,
                 new Label { Text = "ПОИСК МУЗЫКИ", FontSize = 11, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF"), Margin = new Thickness(0, 8, 0, 0) },
-                searchEntry, searchButton, searchStatus,
+                searchEntry, searchButton,
+                new HorizontalStackLayout { Spacing = 7, Children = { CreateQuickSearchButton("🇷🇺 Русская", "русская музыка популярные песни"), CreateQuickSearchButton("🇰🇿 Қазақша", "қазақша әндер қазақстандық әншілер"), CreateQuickSearchButton("🌍 English", "popular international music") } },
+                searchStatus,
                 new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#10111A"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Padding = 8, Content = onlineList, HeightRequest = 360 },
                 new Label { Text = "МОЯ МУЗЫКА", FontSize = 11, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF"), Margin = new Thickness(0, 8, 0, 0) },
                 new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#10111A"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Padding = 8, Content = list, HeightRequest = 260 }
@@ -228,6 +230,13 @@ public sealed class MainPage : ContentPage
     {
         var button = MakeButton("✦  Открыть музыку под настроение", "#514A82");
         button.Clicked += async (_, _) => await DiscoverForMood();
+        return button;
+    }
+
+    Button CreateQuickSearchButton(string title, string query)
+    {
+        var button = new Button { Text = title, FontSize = 10, Padding = new Thickness(9, 4), HeightRequest = 34, CornerRadius = 17, BackgroundColor = Color.FromArgb("#202131"), TextColor = Color.FromArgb("#E7E4F5") };
+        button.Clicked += async (_, _) => { searchEntry.Text = query; await SearchMusic(); };
         return button;
     }
 
@@ -337,15 +346,26 @@ public sealed class MainPage : ContentPage
         });
 
         await Task.WhenAll(audiusTask, videoTask);
-        foreach (var track in found.GroupBy(t => t.SourceLabel + ":" + t.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).Take(50))
-            searchResults.Add(track);
+        var unique = found
+            .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
+            .Select(group => group.OrderByDescending(t => t.CanDownload).First())
+            .OrderByDescending(t => t.CanDownload)
+            .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
+            .Take(50)
+            .ToList();
+        foreach (var track in unique) searchResults.Add(track);
 
-        searchStatus.Text = searchResults.Count > 0
-            ? $"Найдено: {searchResults.Count} · Audius и YouTube"
+        var playableCount = unique.Count(t => t.CanDownload);
+        var externalCount = unique.Count - playableCount;
+        searchStatus.Text = unique.Count > 0
+            ? $"Найдено: {unique.Count} · полные треки: {playableCount} · внешние: {externalCount}"
             : "Ничего не найдено. Попробуй другой запрос.";
         if (searchResults.Count == 0 && errors.Count == 2)
             searchStatus.Text = "Источники временно недоступны. Попробуй позже.";
     }
+
+    static string NormalizeTrackText(string value) =>
+        string.Concat(value.Where(char.IsLetterOrDigit)).ToLowerInvariant();
 
     static string ReadString(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
