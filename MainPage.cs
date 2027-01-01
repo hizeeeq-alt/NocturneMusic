@@ -120,84 +120,119 @@ public sealed class MainPage : ContentPage
             return new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#151621"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 }, Content = grid, Margin = new Thickness(0, 4) };
         });
 
-        Content = new ScrollView { Content = new VerticalStackLayout
+        var header = new VerticalStackLayout { Spacing = 3, Children = { title, subtitle } };
+        var playerCard = new Border
         {
-            Padding = new Thickness(22, 28), Spacing = 16,
+            Stroke = Color.FromArgb("#343047"), StrokeThickness = 1,
+            BackgroundColor = Color.FromArgb("#D91A1B25"),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 20 },
+            Padding = 15,
+            Content = new VerticalStackLayout
+            {
+                Spacing = 10,
+                Children =
+                {
+                    new Label { Text = "СЕЙЧАС ИГРАЕТ", FontSize = 9, CharacterSpacing = 2, TextColor = Color.FromArgb("#A99FFF") },
+                    new HorizontalStackLayout { Spacing = 12, Children = { artwork, new VerticalStackLayout { Spacing = 7, VerticalOptions = LayoutOptions.Center, Children = { nowPlaying, favoriteButton } } } },
+                    controls
+                }
+            }
+        };
+        var homeView = new ScrollView { Content = new VerticalStackLayout
+        {
+            Padding = new Thickness(20, 22, 20, 26), Spacing = 17,
             Children =
             {
-                new VerticalStackLayout { Spacing = 3, Children = { title, subtitle } },
+                header,
+                new Label { Text = "Главная", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, Margin = new Thickness(0, 4, 0, -5) },
                 new Border
                 {
-                    Stroke = Color.FromArgb("#343047"),
-                    StrokeThickness = 1,
-                    BackgroundColor = Color.FromArgb("#171622"),
-                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 },
-                    Padding = 16,
-                    Content = new VerticalStackLayout
+                    Stroke = Color.FromArgb("#3A3454"), StrokeThickness = 1,
+                    Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb("#28233C"), 0), new GradientStop(Color.FromArgb("#11131D"), 1) }, new Point(0,0), new Point(1,1)),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 22 }, Padding = 17,
+                    Content = new VerticalStackLayout { Spacing = 11, Children =
                     {
-                        Spacing = 12,
-                        Children =
-                        {
-                            new Label { Text = "СЕЙЧАС ИГРАЕТ", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF") },
-                            new HorizontalStackLayout
-                            {
-                                Spacing = 14,
-                                Children =
-                                {
-                                    new Border
-                                    {
-                                        Stroke = Color.FromArgb("#514A82"),
-                                        StrokeThickness = 1,
-                                        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 },
-                                        Content = artwork,
-                                        Padding = 0
-                                    },
-                                    new VerticalStackLayout
-                                    {
-                                        Spacing = 8,
-                                        VerticalOptions = LayoutOptions.Center,
-                                        Children = { nowPlaying, favoriteButton }
-                                    }
-                                }
-                            },
-                            controls
-                        }
-                    }
+                        new Label { Text = "МОЯ ВОЛНА", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#B9AEFF") },
+                        new Label { Text = "Музыка под\nтвоё настроение", FontSize = 26, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                        new Label { Text = "Твой личный маршрут сквозь ночные звуки.", FontSize = 12, TextColor = Color.FromArgb("#B5B4C2") },
+                        CreateVisualizer(), moodStatus,
+                        new HorizontalStackLayout { Spacing = 6, Children = { CreateMoodButton("Night"), CreateMoodButton("Dream"), CreateMoodButton("Melancholy"), CreateMoodButton("Energy") } },
+                        CreateDiscoverButton()
+                    }}
                 },
-                new Border
-                {
-                    Stroke = Color.FromArgb("#373047"), StrokeThickness = 1,
-                    BackgroundColor = Color.FromArgb("#12131E"),
-                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 22 },
-                    Padding = 16,
-                    Content = new VerticalStackLayout
-                    {
-                        Spacing = 12,
-                        Children =
-                        {
-                            new Label { Text = "A SOUNDTRACK FOR THE AFTER HOURS", FontSize = 9, CharacterSpacing = 1.7, TextColor = Color.FromArgb("#9D94D9") },
-                            new Label { Text = "Find your\nquiet universe.", FontSize = 27, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#F0EEFA"), LineHeight = 1.05 },
-                            new Label { Text = "Музыка, которая совпадает с моментом.", FontSize = 12, TextColor = Color.FromArgb("#A2A1B3") },
-                            CreateVisualizer(),
-                            moodStatus,
-                            new HorizontalStackLayout { Spacing = 7, Children = { CreateMoodButton("Night"), CreateMoodButton("Dream"), CreateMoodButton("Melancholy"), CreateMoodButton("Energy") } },
-                            CreateDiscoverButton()
-                        }
-                    }
-                },
-                new Label { Text = "NIGHT JOURNEYS", FontSize = 11, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF"), Margin = new Thickness(0, 5, 0, -6) },
-                new HorizontalStackLayout { Spacing = 8, Children = { CreateJourneyButton("🌧", "Город после дождя", "rainy night ambient"), CreateJourneyButton("✧", "Космос", "space ambient"), CreateJourneyButton("☾", "Пустая дорога", "night drive synthwave") } },
-                MakeButton("↗  Поделиться тем, что слушаю", "#252637"),
-                add,
-                new Label { Text = "ПОИСК МУЗЫКИ", FontSize = 11, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF"), Margin = new Thickness(0, 8, 0, 0) },
-                searchEntry, searchButton, spotifySearchButton,
-                new HorizontalStackLayout { Spacing = 7, Children = { CreateQuickSearchButton("🇷🇺 Русская", "русская музыка популярные песни"), CreateQuickSearchButton("🇰🇿 Қазақша", "қазақша әндер қазақстандық әншілер"), CreateQuickSearchButton("🌍 English", "popular international music") } },
-                searchStatus,
-                new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#10111A"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Padding = 8, Content = onlineList, HeightRequest = 360 },
-                new Label { Text = "МОЯ МУЗЫКА", FontSize = 11, CharacterSpacing = 2, TextColor = Color.FromArgb("#9B91FF"), Margin = new Thickness(0, 8, 0, 0) },
-                new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#10111A"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, Padding = 8, Content = list, HeightRequest = 260 }
+                playerCard,
+                new Label { Text = "Недавно прослушано", FontSize = 21, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                new Label { Text = "Твои последние треки появятся здесь по мере прослушивания.", FontSize = 12, TextColor = Color.FromArgb("#888A9C") },
+                new Label { Text = "Сделано для тебя", FontSize = 21, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                new HorizontalStackLayout { Spacing = 8, Children = { CreateJourneyButton("🌧", "После дождя", "rainy night ambient"), CreateJourneyButton("✧", "Космос", "space ambient"), CreateJourneyButton("☾", "Ночная дорога", "night drive synthwave") } },
+                MakeButton("↗  Поделиться тем, что слушаю", "#252637")
             }
         }};
+        var searchView = new ScrollView { Content = new VerticalStackLayout
+        {
+            Padding = new Thickness(20, 22, 20, 26), Spacing = 14,
+            Children =
+            {
+                header,
+                new Label { Text = "Поиск", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                searchEntry, searchButton, spotifySearchButton,
+                new HorizontalStackLayout { Spacing = 6, Children = { CreateQuickSearchButton("🇷🇺 Русская", "русская музыка популярные песни"), CreateQuickSearchButton("🇰🇿 Қазақша", "қазақша әндер қазақстандық әншілер"), CreateQuickSearchButton("🌍 English", "popular international music") } },
+                searchStatus,
+                new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 8, Content = onlineList, HeightRequest = 520 }
+            }
+        }};
+        var libraryView = new ScrollView { Content = new VerticalStackLayout
+        {
+            Padding = new Thickness(20, 22, 20, 26), Spacing = 14,
+            Children =
+            {
+                header,
+                new Label { Text = "Медиатека", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                new Label { Text = "Твоя музыка всегда рядом", FontSize = 12, TextColor = Color.FromArgb("#9295A7") },
+                add,
+                new Label { Text = "Плейлисты и треки", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 8, Content = list, HeightRequest = 460 },
+                new Label { Text = "Избранное", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                new Label { Text = "Отмечай сердцем треки в плеере — они сохраняются здесь.", FontSize = 12, TextColor = Color.FromArgb("#888A9C") }
+            }
+        }};
+        var pages = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) }, BackgroundColor = Color.FromArgb("#08090D") };
+        pages.Add(homeView, 0, 0);
+        pages.Add(searchView, 0, 0);
+        pages.Add(libraryView, 0, 0);
+        searchView.IsVisible = false;
+        libraryView.IsVisible = false;
+        var miniPlayer = new Border
+        {
+            Stroke = Color.FromArgb("#3B3B46"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#E51B1C24"),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 17 }, Padding = new Thickness(12, 9),
+            Margin = new Thickness(14, 4, 14, 7),
+            Content = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Children =
+            {
+                new VerticalStackLayout { Spacing = 2, Children = { new Label { Text = "СЕЙЧАС В NOCTURNE", FontSize = 8, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#A99FFF") }, nowPlaying } },
+                new HorizontalStackLayout { Spacing = 5, Children = { MakeButton("▶", "#514A82"), MakeButton("■", "#252637") } }
+            }}
+        };
+        var homeTab = MakeButton("⌂  Главная", "#514A82");
+        var searchTab = MakeButton("⌕  Поиск", "#20212B");
+        var libraryTab = MakeButton("♫  Медиатека", "#20212B");
+        var tabs = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) }, ColumnSpacing = 7, Padding = new Thickness(12, 4, 12, 12), BackgroundColor = Color.FromArgb("#F008090D") };
+        tabs.Add(homeTab, 0); tabs.Add(searchTab, 1); tabs.Add(libraryTab, 2);
+        void ShowTab(int index)
+        {
+            homeView.IsVisible = index == 0;
+            searchView.IsVisible = index == 1;
+            libraryView.IsVisible = index == 2;
+            homeTab.BackgroundColor = index == 0 ? Color.FromArgb("#514A82") : Color.FromArgb("#20212B");
+            searchTab.BackgroundColor = index == 1 ? Color.FromArgb("#514A82") : Color.FromArgb("#20212B");
+            libraryTab.BackgroundColor = index == 2 ? Color.FromArgb("#514A82") : Color.FromArgb("#20212B");
+        }
+        homeTab.Clicked += (_, _) => ShowTab(0);
+        searchTab.Clicked += (_, _) => ShowTab(1);
+        libraryTab.Clicked += (_, _) => ShowTab(2);
+        Content = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) }, Children = { pages, miniPlayer, tabs } };
+        Grid.SetRow(miniPlayer, 1);
+        Grid.SetRow(tabs, 2);
         var shareButton = ((VerticalStackLayout)((ScrollView)Content).Content).Children.OfType<Button>().FirstOrDefault(b => b.Text.StartsWith("↗"));
         if (shareButton != null) shareButton.Clicked += async (_, _) => await ShareCurrentTrack();
         LoadLibrary();
