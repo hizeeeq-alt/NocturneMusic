@@ -32,6 +32,8 @@ public sealed class MainPage : ContentPage
     readonly Microsoft.Maui.Controls.Image artwork;
     readonly Button favoriteButton;
     readonly HashSet<string> favorites = new();
+    readonly ObservableCollection<FavoriteItem> favoriteTracks = new();
+    readonly CollectionView favoritesList;
     string currentTrackKey = "";
     string currentShareUrl = "";
     string currentTrackTitle = "";
@@ -81,6 +83,29 @@ public sealed class MainPage : ContentPage
         {
             if (e.CurrentSelection.FirstOrDefault() is Track t) { PlayFile(t); list.SelectedItem = null; }
         };
+
+        favoritesList = new CollectionView
+        {
+            ItemsSource = favoriteTracks,
+            SelectionMode = SelectionMode.None,
+            EmptyView = new Label { Text = "Здесь появятся треки, которые ты отметишь сердцем.", TextColor = Color.FromArgb("#77798B"), HorizontalTextAlignment = TextAlignment.Center, Margin = 16 }
+        };
+        favoritesList.ItemTemplate = new DataTemplate(() =>
+        {
+            var name = new Label { TextColor = Colors.White, FontSize = 13, FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.TailTruncation };
+            name.SetBinding(Label.TextProperty, nameof(FavoriteItem.Title));
+            var artist = new Label { TextColor = Color.FromArgb("#9295A7"), FontSize = 10, LineBreakMode = LineBreakMode.TailTruncation };
+            artist.SetBinding(Label.TextProperty, nameof(FavoriteItem.Artist));
+            var remove = MakeButton("♥", "#38283F");
+            remove.Clicked += (_, _) =>
+            {
+                if (remove.BindingContext is FavoriteItem item) RemoveFavorite(item.Key);
+            };
+            var row = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8, Padding = new Thickness(10, 8) };
+            row.Add(new VerticalStackLayout { Spacing = 3, Children = { name, artist } }, 0);
+            row.Add(remove, 1);
+            return new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#151621"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 }, Content = row, Margin = new Thickness(0, 3) };
+        });
 
         searchEntry = new Entry
         {
@@ -288,16 +313,8 @@ public sealed class MainPage : ContentPage
                     new Label { Text = "LOCAL LIBRARY", FontSize = 8, CharacterSpacing = 1.2, TextColor = Color.FromArgb("#77738E"), VerticalTextAlignment = TextAlignment.Center }
                 }},
                 new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 }, Padding = 8, Content = list, HeightRequest = 400 },
-                new Border
-                {
-                    Stroke = Color.FromArgb("#29283A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#12131D"),
-                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 14,
-                    Content = new VerticalStackLayout { Spacing = 6, Children =
-                    {
-                        new Label { Text = "♡  ИЗБРАННОЕ", FontSize = 10, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#B7AFFF") },
-                        new Label { Text = "Отмечай любимые треки сердцем в плеере — они будут доступны в твоей коллекции.", FontSize = 11, TextColor = Color.FromArgb("#9295A7") }
-                    }}
-                }
+                new Label { Text = "Избранное", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                new Border { Stroke = Color.FromArgb("#29283A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#12131D"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 8, Content = favoritesList, HeightRequest = 250 }
             }
         }};
         var pages = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) }, BackgroundColor = Color.FromArgb("#08090D") };
@@ -1068,9 +1085,59 @@ public sealed class MainPage : ContentPage
     void ToggleFavorite()
     {
         if (string.IsNullOrWhiteSpace(currentTrackKey)) return;
-        if (!favorites.Add(currentTrackKey)) favorites.Remove(currentTrackKey);
-        Preferences.Default.Set("favorites", string.Join("|", favorites));
+        if (!favorites.Add(currentTrackKey))
+        {
+            favorites.Remove(currentTrackKey);
+            var existing = favoriteTracks.FirstOrDefault(x => x.Key == currentTrackKey);
+            if (existing is not null) favoriteTracks.Remove(existing);
+        }
+        else
+        {
+            favoriteTracks.Insert(0, new FavoriteItem(currentTrackKey,
+                string.IsNullOrWhiteSpace(currentTrackTitle) ? nowPlaying.Text : currentTrackTitle,
+                string.IsNullOrWhiteSpace(currentTrackArtist) ? "Твоя музыка" : currentTrackArtist));
+        }
+        SaveFavorites();
         UpdateFavoriteButton();
+    }
+
+    void RemoveFavorite(string key)
+    {
+        favorites.Remove(key);
+        var item = favoriteTracks.FirstOrDefault(x => x.Key == key);
+        if (item is not null) favoriteTracks.Remove(item);
+        SaveFavorites();
+        UpdateFavoriteButton();
+    }
+
+    void SaveFavorites()
+    {
+        Preferences.Default.Set("favorites", JsonSerializer.Serialize(favoriteTracks.ToList()));
+        Preferences.Default.Set("favorite_keys", string.Join("|", favorites));
+    }
+
+    void LoadFavorites()
+    {
+        favoriteTracks.Clear();
+        favorites.Clear();
+        try
+        {
+            var json = Preferences.Default.Get("favorites", "");
+            var items = JsonSerializer.Deserialize<List<FavoriteItem>>(json);
+            if (items is not null)
+                foreach (var item in items)
+                {
+                    if (string.IsNullOrWhiteSpace(item.Key)) continue;
+                    favoriteTracks.Add(item);
+                    favorites.Add(item.Key);
+                }
+        }
+        catch { }
+        foreach (var key in Preferences.Default.Get("favorite_keys", "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+            favorites.Add(key);
+        foreach (var key in favorites.ToArray())
+            if (!favoriteTracks.Any(x => x.Key == key))
+                favoriteTracks.Add(new FavoriteItem(key, key, "Сохранено ранее"));
     }
 
     void UpdateFavoriteButton()
@@ -1084,11 +1151,12 @@ public sealed class MainPage : ContentPage
         base.OnAppearing();
         try { YandexToken = await SecureStorage.Default.GetAsync("yandex_token") ?? ""; }
         catch { YandexToken = ""; }
-        foreach (var key in Preferences.Default.Get("favorites", "").Split('|', StringSplitOptions.RemoveEmptyEntries)) favorites.Add(key);
+        LoadFavorites();
         UpdateFavoriteButton();
     }
 
     protected override void OnDisappearing() { base.OnDisappearing(); }
     sealed record Track(string Name, string Path);
+    sealed record FavoriteItem(string Key, string Title, string Artist);
     sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl, string Permalink, string SourceLabel, string StreamUrl, string ExternalUrl, bool CanDownload);
 }
