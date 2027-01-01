@@ -4,6 +4,9 @@ using Microsoft.Maui.Storage;
 using System.Collections.ObjectModel;
 using System.Net.Http;
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Xml.Linq;
 using Microsoft.Maui.ApplicationModel.DataTransfer;
 
 #if ANDROID
@@ -462,10 +465,56 @@ public sealed class MainPage : ContentPage
                 var coverUri = ReadString(item, "coverUri");
                 var cover = string.IsNullOrWhiteSpace(coverUri) ? "" : "https://" + coverUri.Replace("%%", "400x400").TrimStart('/');
                 if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-                    lock (found) found.Add(new OnlineTrack("yandex:" + id, name, artist, cover, "", "Яндекс Музыка · открыть", "", "https://music.yandex.ru/track/" + Uri.EscapeDataString(id), false));
+                    lock (found) found.Add(new OnlineTrack("yandex:" + id, name, artist, cover, "", "Яндекс Музыка · воспроизведение по доступу", "", "https://music.yandex.ru/track/" + Uri.EscapeDataString(id), true));
             }
         }
         catch { lock (errors) errors.Add("Яндекс Музыка"); }
+    }
+
+    async Task<string> ResolveYandexStreamUrlAsync(string trackKey)
+    {
+        var trackId = trackKey.StartsWith("yandex:", StringComparison.Ordinal) ? trackKey.Substring("yandex:".Length) : trackKey;
+        if (string.IsNullOrWhiteSpace(trackId)) throw new InvalidOperationException("Не удалось определить ID трека.");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.music.yandex.net/tracks/" + Uri.EscapeDataString(trackId) + "/download-info");
+        request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + YandexToken);
+        request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", "YandexMusicAndroid/24023621");
+        request.Headers.TryAddWithoutValidation("User-Agent", "NocturneMusic/1.0");
+        using var response = await Http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        JsonElement variants = default;
+        var root = json.RootElement;
+        if (root.ValueKind == JsonValueKind.Array) variants = root;
+        else if (root.TryGetProperty("result", out var result))
+        {
+            if (result.ValueKind == JsonValueKind.Array) variants = result;
+            else if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("downloadInfo", out var nested) && nested.ValueKind == JsonValueKind.Array) variants = nested;
+        }
+        if (variants.ValueKind != JsonValueKind.Array) throw new InvalidOperationException("Яндекс Музыка не вернула варианты аудио для этого трека.");
+        JsonElement selected = default;
+        var bestBitrate = -1;
+        foreach (var variant in variants.EnumerateArray())
+        {
+            if (!string.Equals(ReadString(variant, "codec"), "mp3", StringComparison.OrdinalIgnoreCase)) continue;
+            if (variant.TryGetProperty("preview", out var preview) && preview.ValueKind == JsonValueKind.True) continue;
+            var bitrate = variant.TryGetProperty("bitrateInKbps", out var bitrateNode) && bitrateNode.TryGetInt32(out var b) ? b : 0;
+            if (bitrate > bestBitrate) { selected = variant; bestBitrate = bitrate; }
+        }
+        if (selected.ValueKind != JsonValueKind.Object) throw new InvalidOperationException("Полная версия трека недоступна этому аккаунту. Возможно, нужна активная подписка Яндекс Плюс.");
+        var infoUrl = ReadString(selected, "downloadInfoUrl");
+        if (!Uri.TryCreate(infoUrl, UriKind.Absolute, out _)) throw new InvalidOperationException("Яндекс Музыка не вернула ссылку на аудио.");
+        using var infoResponse = await Http.GetAsync(infoUrl);
+        infoResponse.EnsureSuccessStatusCode();
+        var xml = XDocument.Parse(await infoResponse.Content.ReadAsStringAsync());
+        var host = xml.Root?.Element("host")?.Value;
+        var path = xml.Root?.Element("path")?.Value;
+        var ts = xml.Root?.Element("ts")?.Value;
+        var salt = xml.Root?.Element("s")?.Value;
+        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(ts) || string.IsNullOrWhiteSpace(salt))
+            throw new InvalidOperationException("Не удалось получить параметры аудиопотока Яндекс Музыки.");
+        var signatureInput = "XGRlBW9FXlekgbPrRHuSiA" + path.TrimStart('/') + salt;
+        var signature = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(signatureInput))).ToLowerInvariant();
+        return "https://" + host + "/get-mp3/" + signature + "/" + ts + path;
     }
 
     static string NormalizeTrackText(string value) =>
@@ -484,7 +533,10 @@ public sealed class MainPage : ContentPage
             var path = Path.Combine(FileSystem.AppDataDirectory, $"{safeName}-{track.Id.Replace(':', '_')}.mp3");
             if (!File.Exists(path))
             {
-                using var response = await Http.GetAsync(!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream", HttpCompletionOption.ResponseHeadersRead);
+                var streamUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal)
+                    ? await ResolveYandexStreamUrlAsync(track.Id)
+                    : (!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
+                using var response = await Http.GetAsync(streamUrl, HttpCompletionOption.ResponseHeadersRead);
                 response.EnsureSuccessStatusCode();
                 await using var input = await response.Content.ReadAsStreamAsync();
                 await using var output = File.Create(path);
@@ -510,18 +562,32 @@ public sealed class MainPage : ContentPage
             catch (Exception ex) { await DisplayAlert("Не удалось открыть источник", ex.Message, "OK"); }
             return;
         }
+        string streamUrl;
+        try
+        {
+            streamUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal)
+                ? await ResolveYandexStreamUrlAsync(track.Id)
+                : (!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
+        }
+        catch (Exception ex)
+        {
+            var openExternal = await DisplayAlert("Яндекс Музыка", ex.Message + "\n\nОткрыть трек в приложении Яндекс Музыки?", "Открыть", "Отмена");
+            if (openExternal && !string.IsNullOrWhiteSpace(track.ExternalUrl))
+                try { await Launcher.Default.OpenAsync(track.ExternalUrl); } catch { }
+            return;
+        }
 #if ANDROID
         try
         {
             Stop();
             player = new MediaPlayer();
-            player.SetDataSource(!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
+            player.SetDataSource(streamUrl);
             player.Prepared += (_, _) => MainThread.BeginInvokeOnMainThread(() => player?.Start());
             player.Error += (_, args) => MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", $"Не удалось открыть «{track.Title}». Попробуй другой трек.", "OK"));
             player.PrepareAsync();
             nowPlaying.Text = $"{track.Title} — {track.Artist}";
             currentTrackKey = track.Id;
-            currentShareUrl = string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink;
+            currentShareUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal) ? track.ExternalUrl : (string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink);
             artwork.Source = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artUri) ? ImageSource.FromUri(artUri) : null;
             UpdateFavoriteButton();
         }
