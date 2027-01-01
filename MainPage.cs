@@ -697,7 +697,6 @@ public sealed class MainPage : ContentPage
             await Navigation.PopModalAsync();
         };
         cancel.Clicked += async (_, _) => await Navigation.PopModalAsync();
-        Grid.SetRow(playerContent, 1);
         await Navigation.PushModalAsync(page);
     }
 
@@ -1079,6 +1078,7 @@ public sealed class MainPage : ContentPage
                 Children = { playerHeader, playerContent }
             }
         };
+        Grid.SetRow(playerContent, 1);
         await Navigation.PushModalAsync(page);
     }
 
