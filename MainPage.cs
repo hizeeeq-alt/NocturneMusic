@@ -420,7 +420,7 @@ public sealed class MainPage : ContentPage
         await Task.WhenAll(audiusTask, videoTask, appleTask, yandexTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
-            .Select(group => group.OrderByDescending(t => t.CanDownload).First())
+            .Select(group => group.OrderByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).First())
             .OrderByDescending(t => t.CanDownload)
             .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
             .Take(50)
@@ -463,7 +463,7 @@ public sealed class MainPage : ContentPage
                 if (item.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array)
                     artist = string.Join(", ", artists.EnumerateArray().Select(a => ReadString(a, "name")).Where(n => !string.IsNullOrWhiteSpace(n)));
                 var coverUri = ReadString(item, "coverUri");
-                var cover = string.IsNullOrWhiteSpace(coverUri) ? "" : "https://" + coverUri.Replace("%%", "400x400").TrimStart('/');
+                var cover = string.IsNullOrWhiteSpace(coverUri) ? "" : (coverUri.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? coverUri.Replace("%%", "400x400") : "https://" + coverUri.Replace("%%", "400x400").TrimStart('/'));
                 if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
                     lock (found) found.Add(new OnlineTrack("yandex:" + id, name, artist, cover, "", "Яндекс Музыка · воспроизведение по доступу", "", "https://music.yandex.ru/track/" + Uri.EscapeDataString(id), true));
             }
