@@ -28,6 +28,7 @@ public sealed class MainPage : ContentPage
     readonly CollectionView list;
     readonly CollectionView onlineList;
     readonly Label nowPlaying;
+    readonly Label miniNowPlaying = new() { Text = "Ничего не играет", FontSize = 14, TextColor = Color.FromArgb("#D8D9E2"), LineBreakMode = LineBreakMode.TailTruncation };
     readonly Microsoft.Maui.Controls.Image artwork;
     readonly Button favoriteButton;
     readonly HashSet<string> favorites = new();
@@ -125,7 +126,6 @@ public sealed class MainPage : ContentPage
             return new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#151621"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 }, Content = grid, Margin = new Thickness(0, 4) };
         });
 
-        var header = new VerticalStackLayout { Spacing = 3, Children = { title, subtitle } };
         var playerCard = new Border
         {
             Stroke = Color.FromArgb("#343047"), StrokeThickness = 1,
@@ -151,7 +151,7 @@ public sealed class MainPage : ContentPage
             Padding = new Thickness(20, 22, 20, 26), Spacing = 17,
             Children =
             {
-                header,
+                CreateHeader(),
                 new Label { Text = "Главная", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, Margin = new Thickness(0, 4, 0, -5) },
                 new Border
                 {
@@ -218,7 +218,7 @@ public sealed class MainPage : ContentPage
             Margin = new Thickness(14, 4, 14, 7),
             Content = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Children =
             {
-                new VerticalStackLayout { Spacing = 2, Children = { new Label { Text = "СЕЙЧАС В NOCTURNE", FontSize = 8, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#A99FFF") }, nowPlaying } },
+                new VerticalStackLayout { Spacing = 2, Children = { new Label { Text = "СЕЙЧАС В NOCTURNE", FontSize = 8, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#A99FFF") }, miniNowPlaying } },
                 new HorizontalStackLayout { Spacing = 5, Children = { MakeButton("▶", "#514A82"), MakeButton("■", "#252637") } }
             }}
         };
@@ -249,6 +249,18 @@ public sealed class MainPage : ContentPage
             foreach (var bar in visualizerBars) bar.HeightRequest = random.Next(5, 35);
             return true;
         });
+    }
+
+    VerticalStackLayout CreateHeader() => new() { Spacing = 3, Children =
+    {
+        new Label { Text = "NOCTURNE", FontSize = 28, CharacterSpacing = 5, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+        new Label { Text = "YOUR MUSIC. YOUR NIGHT.", FontSize = 10, CharacterSpacing = 3, TextColor = Color.FromArgb("#9295A7") }
+    }};
+
+    void SetNowPlaying(string text)
+    {
+        nowPlaying.Text = text;
+        miniNowPlaying.Text = text;
     }
 
     View CreateVisualizer()
@@ -716,7 +728,7 @@ public sealed class MainPage : ContentPage
             player.Prepared += (_, _) => MainThread.BeginInvokeOnMainThread(() => player?.Start());
             player.Error += (_, args) => MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", $"Не удалось открыть «{track.Title}». Попробуй другой трек.", "OK"));
             player.PrepareAsync();
-            nowPlaying.Text = $"{track.Title} — {track.Artist}";
+            SetNowPlaying($"{track.Title} — {track.Artist}");
             currentTrackTitle = track.Title;
             currentTrackArtist = track.Artist;
             currentTrackKey = track.Id;
@@ -726,7 +738,7 @@ public sealed class MainPage : ContentPage
         }
         catch (Exception ex) { MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", ex.Message, "OK")); }
 #else
-        nowPlaying.Text = track.Title;
+        SetNowPlaying(track.Title);
 #endif
     }
 
@@ -766,7 +778,7 @@ public sealed class MainPage : ContentPage
             player.SetDataSource(track.Path);
             player.Prepare();
             player.Start();
-            nowPlaying.Text = track.Name;
+            SetNowPlaying(track.Name);
             currentTrackTitle = track.Name;
             currentTrackArtist = "";
             currentTrackKey = track.Path;
@@ -792,7 +804,7 @@ public sealed class MainPage : ContentPage
         try { player?.Stop(); player?.Release(); player?.Dispose(); } catch { }
         player = null;
 #endif
-        nowPlaying.Text = "Ничего не играет";
+        SetNowPlaying("Ничего не играет");
         currentTrackKey = "";
         currentTrackTitle = "";
         currentTrackArtist = "";
