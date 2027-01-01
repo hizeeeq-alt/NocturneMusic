@@ -118,7 +118,7 @@ public sealed class MainPage : ContentPage
         };
         searchEntry.Completed += async (_, _) => await SearchMusic();
         var clearSearchButton = new Button { Text = "×", FontSize = 25, TextColor = Color.FromArgb("#C9C7D5"), BackgroundColor = Color.FromArgb("#252637"), WidthRequest = 48, HeightRequest = 48, Padding = 0, CornerRadius = 12 };
-        clearSearchButton.Clicked += (_, _) => { searchEntry.Text = ""; searchResults.Clear(); searchStatus?.Text = "Введи название песни или исполнителя"; searchEntry.Focus(); };
+        clearSearchButton.Clicked += (_, _) => { searchEntry.Text = ""; searchResults.Clear(); if (searchStatus != null) searchStatus.Text = "Введи название песни или исполнителя"; searchEntry.Focus(); };
         var searchField = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 6 };
         searchField.Add(searchEntry, 0); searchField.Add(clearSearchButton, 1);
         var searchButton = MakeButton("⌕  Найти музыку", "#7667F5");
