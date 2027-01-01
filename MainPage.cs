@@ -15,6 +15,8 @@ namespace NocturneMusic;
 public sealed class MainPage : ContentPage
 {
     const string AudiusApi = "https://discoveryprovider.audius.co/v1";
+    // Set after deploying cloudflare/yandex-worker. Never put the Yandex OAuth token in this app.
+    const string YandexWorkerUrl = "";
     static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
@@ -88,8 +90,6 @@ public sealed class MainPage : ContentPage
         searchField.Add(searchEntry, 0); searchField.Add(clearSearchButton, 1);
         var searchButton = MakeButton("⌕  Найти музыку", "#7667F5");
         searchButton.Clicked += async (_, _) => await SearchMusic();
-        var spotifySearchButton = MakeButton("♫  Искать в Spotify", "#1D3D2A");
-        spotifySearchButton.Clicked += async (_, _) => await OpenSpotifySearch(searchEntry.Text ?? "");
         searchStatus = new Label { Text = "Поиск по каталогу Audius", FontSize = 11, TextColor = Color.FromArgb("#888A9C") };
 
         onlineList = new CollectionView
@@ -112,13 +112,7 @@ public sealed class MainPage : ContentPage
             var download = new Button { Text = "↓", TextColor = Colors.White, BackgroundColor = Color.FromArgb("#252637"), CornerRadius = 10, WidthRequest = 46, HeightRequest = 42, Padding = 0 };
             download.SetBinding(IsEnabledProperty, new Binding(nameof(OnlineTrack.CanDownload)));
             download.Clicked += async (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t && t.CanDownload) await DownloadTrack(t); };
-            var spotify = new Button { Text = "S", TextColor = Color.FromArgb("#10130F"), BackgroundColor = Color.FromArgb("#1ED760"), CornerRadius = 10, WidthRequest = 42, HeightRequest = 42, Padding = 0, FontAttributes = FontAttributes.Bold };
-            spotify.Clicked += async (sender, _) =>
-            {
-                if (sender is Button b && b.BindingContext is OnlineTrack t)
-                    await OpenSpotifySearch(t.Title + " " + t.Artist);
-            };
-            var buttons = new HorizontalStackLayout { Spacing = 6, Children = { playOnline, download, spotify } };
+            var buttons = new HorizontalStackLayout { Spacing = 6, Children = { playOnline, download } };
             var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8, Padding = new Thickness(10, 8) };
             grid.Add(textStack, 0); grid.Add(buttons, 1);
             return new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#151621"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 }, Content = grid, Margin = new Thickness(0, 4) };
@@ -181,7 +175,7 @@ public sealed class MainPage : ContentPage
             {
                 header,
                 new Label { Text = "Поиск", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                searchField, searchButton, spotifySearchButton,
+                searchField, searchButton,
                 new HorizontalStackLayout { Spacing = 6, Children = { CreateQuickSearchButton("🇷🇺 Русская", "русская музыка популярные песни"), CreateQuickSearchButton("🇰🇿 Қазақша", "қазақша әндер қазақстандық әншілер"), CreateQuickSearchButton("🌍 English", "popular international music") } },
                 searchStatus,
                 new Border { Stroke = Color.FromArgb("#292A3A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#D9161720"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 }, Padding = 8, Content = onlineList, HeightRequest = 520 }
@@ -333,7 +327,7 @@ public sealed class MainPage : ContentPage
         var query = searchEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(query)) { searchStatus.Text = "Введи название песни или исполнителя"; return; }
         searchResults.Clear();
-        searchStatus.Text = "Ищем в Audius и альтернативных каталогах…";
+        searchStatus.Text = "Ищем в Audius, Apple Music, YouTube и Яндекс Музыке…";
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
 
@@ -386,6 +380,8 @@ public sealed class MainPage : ContentPage
             catch { lock (errors) errors.Add("Audius"); }
         });
 
+        var yandexTask = SearchYandexAsync(query, found, errors);
+
         var videoTask = Task.Run(async () =>
         {
             foreach (var api in InvidiousApis)
@@ -418,7 +414,7 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask, appleTask);
+        await Task.WhenAll(audiusTask, videoTask, appleTask, yandexTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(t => t.CanDownload).First())
@@ -437,18 +433,30 @@ public sealed class MainPage : ContentPage
             searchStatus.Text = "Источники временно недоступны. Попробуй позже.";
     }
 
-    async Task OpenSpotifySearch(string query)
-    {
-        if (string.IsNullOrWhiteSpace(query))
-        {
-            await DisplayAlert("Spotify", "Сначала введи название песни или исполнителя.", "OK");
-            return;
-        }
-        var url = "https://open.spotify.com/search/" + Uri.EscapeDataString(query.Trim());
-        try { await Launcher.Default.OpenAsync(url); }
-        catch (Exception ex) { await DisplayAlert("Не удалось открыть Spotify", ex.Message, "OK"); }
-    }
 
+    async Task SearchYandexAsync(string query, List<OnlineTrack> found, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(YandexWorkerUrl)) return; // Enabled after the Worker is deployed.
+        try
+        {
+            var url = YandexWorkerUrl.TrimEnd('/') + "/search?text=" + Uri.EscapeDataString(query);
+            using var response = await Http.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (!json.RootElement.TryGetProperty("tracks", out var data) || data.ValueKind != JsonValueKind.Array) return;
+            foreach (var item in data.EnumerateArray())
+            {
+                var id = ReadString(item, "id");
+                var name = ReadString(item, "title");
+                var artist = ReadString(item, "artist");
+                var cover = ReadString(item, "coverUrl");
+                var trackUrl = ReadString(item, "trackUrl");
+                if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
+                    lock (found) found.Add(new OnlineTrack("yandex:" + id, name, artist, cover, "", "Яндекс Музыка · открыть", "", trackUrl, false));
+            }
+        }
+        catch { lock (errors) errors.Add("Яндекс Музыка"); }
+    }
     static string NormalizeTrackText(string value) =>
         string.Concat(value.Where(char.IsLetterOrDigit)).ToLowerInvariant();
 
