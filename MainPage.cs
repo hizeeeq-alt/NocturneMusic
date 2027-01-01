@@ -264,17 +264,24 @@ public sealed class MainPage : ContentPage
         pages.Add(libraryView, 0, 0);
         searchView.IsVisible = false;
         libraryView.IsVisible = false;
+        var miniPlay = MakeButton("▶", "#514A82");
+        miniPlay.Clicked += (_, _) => TogglePlayback();
+        var miniStop = MakeButton("■", "#252637");
+        miniStop.Clicked += (_, _) => Stop();
         var miniPlayer = new Border
         {
-            Stroke = Color.FromArgb("#3B3B46"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#E51B1C24"),
+            Stroke = Color.FromArgb("#51477A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#E51B1C24"),
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 17 }, Padding = new Thickness(12, 9),
             Margin = new Thickness(14, 4, 14, 7),
             Content = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Children =
             {
                 new VerticalStackLayout { Spacing = 2, Children = { new Label { Text = "СЕЙЧАС В NOCTURNE", FontSize = 8, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#A99FFF") }, miniNowPlaying } },
-                new HorizontalStackLayout { Spacing = 5, Children = { MakeButton("▶", "#514A82"), MakeButton("■", "#252637") } }
+                new HorizontalStackLayout { Spacing = 5, Children = { miniPlay, miniStop } }
             }}
         };
+        var miniTap = new TapGestureRecognizer();
+        miniTap.Tapped += async (_, _) => await ShowFullPlayerAsync();
+        miniPlayer.GestureRecognizers.Add(miniTap);
         var homeTab = MakeButton("⌂  Главная", "#514A82");
         var searchTab = MakeButton("⌕  Поиск", "#20212B");
         var libraryTab = MakeButton("♫  Медиатека", "#20212B");
@@ -915,6 +922,106 @@ public sealed class MainPage : ContentPage
         {
             await DisplayAlert("Текст песни", "Не удалось загрузить текст: " + ex.Message, "OK");
         }
+    }
+
+    void TogglePlayback()
+    {
+#if ANDROID
+        try
+        {
+            if (player == null) { PlaySelected(); return; }
+            if (player.IsPlaying) player.Pause();
+            else player.Start();
+        }
+        catch { }
+#else
+        PlaySelected();
+#endif
+    }
+
+    async Task ShowFullPlayerAsync()
+    {
+        var cover = new Microsoft.Maui.Controls.Image
+        {
+            Source = artwork.Source,
+            Aspect = Aspect.AspectFill,
+            HeightRequest = 280,
+            WidthRequest = 280,
+            HorizontalOptions = LayoutOptions.Center
+        };
+        var coverFrame = new Border
+        {
+            Stroke = Color.FromArgb("#66568E"), StrokeThickness = 1,
+            Background = new LinearGradientBrush(new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb("#57477F"), 0),
+                new GradientStop(Color.FromArgb("#211D32"), 1)
+            }, new Point(0,0), new Point(1,1)),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 26 },
+            Padding = 8, Content = cover, HorizontalOptions = LayoutOptions.Center
+        };
+        var title = new Label
+        {
+            Text = string.IsNullOrWhiteSpace(currentTrackTitle) ? "Ничего не играет" : currentTrackTitle,
+            FontSize = 23, FontAttributes = FontAttributes.Bold, TextColor = Colors.White,
+            HorizontalTextAlignment = TextAlignment.Center, LineBreakMode = LineBreakMode.TailTruncation
+        };
+        var artist = new Label
+        {
+            Text = string.IsNullOrWhiteSpace(currentTrackArtist) ? "NOCTURNE • YOUR NIGHT" : currentTrackArtist,
+            FontSize = 13, TextColor = Color.FromArgb("#B6A9E8"), HorizontalTextAlignment = TextAlignment.Center
+        };
+        var playButton = MakeButton("▶  Воспроизвести", "#514A82");
+        playButton.Clicked += (_, _) => TogglePlayback();
+        var stopButton = MakeButton("■  Стоп", "#252637");
+        stopButton.Clicked += (_, _) => Stop();
+        var controls = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star) },
+            ColumnSpacing = 10, Children = { playButton, stopButton }
+        };
+        Grid.SetColumn(stopButton, 1);
+        var lyrics = MakeButton("♫  Текст песни", "#252637");
+        lyrics.Clicked += async (_, _) => await ShowLyricsAsync();
+        var favorite = MakeButton(favorites.Contains(currentTrackKey) ? "♥  В избранном" : "♡  В избранное", "#252637");
+        favorite.Clicked += (_, _) => { ToggleFavorite(); favorite.Text = favoriteButton.Text; };
+        var close = MakeButton("⌄", "#252637");
+        close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        var page = new ContentPage
+        {
+            Background = new LinearGradientBrush(new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb("#211B35"), 0),
+                new GradientStop(Color.FromArgb("#0B0C14"), 0.55f),
+                new GradientStop(Color.FromArgb("#08090D"), 1)
+            }, new Point(0,0), new Point(0,1)),
+            Content = new Grid
+            {
+                Padding = new Thickness(22, 18, 22, 28),
+                RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) },
+                Children =
+                {
+                    new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Children =
+                    {
+                        new Label { Text = "NOW PLAYING", FontSize = 10, CharacterSpacing = 2.4, TextColor = Color.FromArgb("#B7AFFF"), VerticalTextAlignment = TextAlignment.Center },
+                        close
+                    }},
+                    new ScrollView { GridRow = 1, Content = new VerticalStackLayout
+                    {
+                        Spacing = 22, Padding = new Thickness(0, 18, 0, 0), VerticalOptions = LayoutOptions.Center,
+                        Children =
+                        {
+                            coverFrame,
+                            new VerticalStackLayout { Spacing = 7, Children = { title, artist } },
+                            new BoxView { HeightRequest = 2, BackgroundColor = Color.FromArgb("#3B354F"), Margin = new Thickness(8, 0) },
+                            controls, favorite, lyrics,
+                            new Label { Text = "Ночь звучит по-своему.", FontSize = 11, TextColor = Color.FromArgb("#77758B"), HorizontalTextAlignment = TextAlignment.Center }
+                        }
+                    }}
+                }
+            }
+        };
+        await Navigation.PushModalAsync(page);
     }
 
     void ToggleFavorite()
