@@ -1,4 +1,5 @@
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Storage;
 using System.Collections.ObjectModel;
 using System.Net.Http;
