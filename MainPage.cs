@@ -19,7 +19,7 @@ public sealed class MainPage : ContentPage
 {
     const string AudiusApi = "https://discoveryprovider.audius.co/v1";
     // Each user stores their own Yandex Music OAuth token locally on this device.
-    static string YandexToken => Preferences.Default.Get("yandex_token", "");
+    string YandexToken { get; set; } = "";
     static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
@@ -518,7 +518,8 @@ public sealed class MainPage : ContentPage
                     status.Text = "Токен не принят (HTTP " + (int)response.StatusCode + "). Проверь его и попробуй снова.";
                     return;
                 }
-                Preferences.Default.Set("yandex_token", token);
+                await SecureStorage.Default.SetAsync("yandex_token", token);
+                YandexToken = token;
                 status.Text = "Подключено! Токен сохранён на устройстве.";
                 await DisplayAlert("Яндекс Музыка", "Токен проверен и сохранён. Теперь поиск будет учитывать Яндекс Музыку.", "Отлично");
                 await Navigation.PopModalAsync();
@@ -528,7 +529,8 @@ public sealed class MainPage : ContentPage
         };
         remove.Clicked += async (_, _) =>
         {
-            Preferences.Default.Remove("yandex_token");
+            SecureStorage.Default.Remove("yandex_token");
+            YandexToken = "";
             status.Text = "Токен удалён с устройства.";
             tokenEntry.Text = "";
             await DisplayAlert("Яндекс Музыка", "Локальный токен удалён.", "OK");
@@ -835,9 +837,11 @@ public sealed class MainPage : ContentPage
         favoriteButton.BackgroundColor = favorites.Contains(currentTrackKey) ? Color.FromArgb("#51405E") : Color.FromArgb("#252637");
     }
 
-    protected override void OnAppearing()
+    protected override async void OnAppearing()
     {
         base.OnAppearing();
+        try { YandexToken = await SecureStorage.Default.GetAsync("yandex_token") ?? ""; }
+        catch { YandexToken = ""; }
         foreach (var key in Preferences.Default.Get("favorites", "").Split('|', StringSplitOptions.RemoveEmptyEntries)) favorites.Add(key);
         UpdateFavoriteButton();
     }
