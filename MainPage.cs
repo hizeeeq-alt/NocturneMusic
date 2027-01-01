@@ -15,8 +15,6 @@ namespace NocturneMusic;
 public sealed class MainPage : ContentPage
 {
     const string AudiusApi = "https://discoveryprovider.audius.co/v1";
-    // Set after deploying cloudflare/yandex-worker. Never put the Yandex OAuth token in this app.
-    const string YandexWorkerUrl = ""; // Filled with the deployed Workers URL before enabling Yandex search.
     static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
@@ -327,7 +325,7 @@ public sealed class MainPage : ContentPage
         var query = searchEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(query)) { searchStatus.Text = "Введи название песни или исполнителя"; return; }
         searchResults.Clear();
-        searchStatus.Text = "Ищем в Audius, Apple Music, YouTube и Яндекс Музыке…";
+        searchStatus.Text = "Ищем в Audius, Apple Music и YouTube…";
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
 
@@ -380,8 +378,6 @@ public sealed class MainPage : ContentPage
             catch { lock (errors) errors.Add("Audius"); }
         });
 
-        var yandexTask = SearchYandexAsync(query, found, errors);
-
         var videoTask = Task.Run(async () =>
         {
             foreach (var api in InvidiousApis)
@@ -414,7 +410,7 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask, appleTask, yandexTask);
+        await Task.WhenAll(audiusTask, videoTask, appleTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(t => t.CanDownload).First())
@@ -427,36 +423,13 @@ public sealed class MainPage : ContentPage
         var playableCount = unique.Count(t => t.CanDownload);
         var externalCount = unique.Count - playableCount;
         searchStatus.Text = unique.Count > 0
-            ? $"Найдено: {unique.Count} · полные треки: {playableCount} · внешние: {externalCount}"
+            ? $"Найдено: {unique.Count} · доступны для воспроизведения: {playableCount} · внешние: {externalCount}"
             : "Ничего не найдено. Попробуй другой запрос.";
         if (searchResults.Count == 0 && errors.Count == 2)
             searchStatus.Text = "Источники временно недоступны. Попробуй позже.";
     }
 
 
-    async Task SearchYandexAsync(string query, List<OnlineTrack> found, List<string> errors)
-    {
-        if (string.IsNullOrWhiteSpace(YandexWorkerUrl)) return; // Enabled after the Worker is deployed.
-        try
-        {
-            var url = YandexWorkerUrl.TrimEnd('/') + "/search?text=" + Uri.EscapeDataString(query);
-            using var response = await Http.GetAsync(url);
-            response.EnsureSuccessStatusCode();
-            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            if (!json.RootElement.TryGetProperty("tracks", out var data) || data.ValueKind != JsonValueKind.Array) return;
-            foreach (var item in data.EnumerateArray())
-            {
-                var id = ReadString(item, "id");
-                var name = ReadString(item, "title");
-                var artist = ReadString(item, "artist");
-                var cover = ReadString(item, "coverUrl");
-                var trackUrl = ReadString(item, "trackUrl");
-                if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
-                    lock (found) found.Add(new OnlineTrack("yandex:" + id, name, artist, cover, "", "Яндекс Музыка · открыть", "", trackUrl, false));
-            }
-        }
-        catch { lock (errors) errors.Add("Яндекс Музыка"); }
-    }
     static string NormalizeTrackText(string value) =>
         string.Concat(value.Where(char.IsLetterOrDigit)).ToLowerInvariant();
 
@@ -509,7 +482,7 @@ public sealed class MainPage : ContentPage
             player.Error += (_, args) => MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", $"Не удалось открыть «{track.Title}». Попробуй другой трек.", "OK"));
             player.PrepareAsync();
             nowPlaying.Text = $"{track.Title} — {track.Artist}";
-            currentTrackKey = "audius:" + track.Id;
+            currentTrackKey = track.Id;
             currentShareUrl = string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink;
             artwork.Source = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artUri) ? ImageSource.FromUri(artUri) : null;
             UpdateFavoriteButton();
