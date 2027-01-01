@@ -142,6 +142,8 @@ public sealed class MainPage : ContentPage
                 }
             }
         };
+        var shareButton = MakeButton("↗  Поделиться тем, что слушаю", "#252637");
+        shareButton.Clicked += async (_, _) => await ShareCurrentTrack();
         var homeView = new ScrollView { Content = new VerticalStackLayout
         {
             Padding = new Thickness(20, 22, 20, 26), Spacing = 17,
@@ -169,7 +171,7 @@ public sealed class MainPage : ContentPage
                 new Label { Text = "Твои последние треки появятся здесь по мере прослушивания.", FontSize = 12, TextColor = Color.FromArgb("#888A9C") },
                 new Label { Text = "Сделано для тебя", FontSize = 21, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
                 new HorizontalStackLayout { Spacing = 8, Children = { CreateJourneyButton("🌧", "После дождя", "rainy night ambient"), CreateJourneyButton("✧", "Космос", "space ambient"), CreateJourneyButton("☾", "Ночная дорога", "night drive synthwave") } },
-                MakeButton("↗  Поделиться тем, что слушаю", "#252637")
+                shareButton
             }
         }};
         var searchView = new ScrollView { Content = new VerticalStackLayout
@@ -237,9 +239,7 @@ public sealed class MainPage : ContentPage
         Content = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto) }, Children = { pages, miniPlayer, tabs } };
         Grid.SetRow(miniPlayer, 1);
         Grid.SetRow(tabs, 2);
-        var shareButton = ((VerticalStackLayout)((ScrollView)Content).Content).Children.OfType<Button>().FirstOrDefault(b => b.Text.StartsWith("↗"));
-        if (shareButton != null) shareButton.Clicked += async (_, _) => await ShareCurrentTrack();
-        LoadLibrary();
+         LoadLibrary();
         Dispatcher.StartTimer(TimeSpan.FromMilliseconds(180), () =>
         {
             var random = Random.Shared;
