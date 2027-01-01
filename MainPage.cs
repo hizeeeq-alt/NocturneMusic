@@ -148,31 +148,84 @@ public sealed class MainPage : ContentPage
         shareButton.Clicked += async (_, _) => await ShareCurrentTrack();
         var homeView = new ScrollView { Content = new VerticalStackLayout
         {
-            Padding = new Thickness(20, 22, 20, 26), Spacing = 17,
+            Padding = new Thickness(18, 20, 18, 30), Spacing = 18,
             Children =
             {
                 CreateHeader(),
-                new Label { Text = "Главная", FontSize = 30, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, Margin = new Thickness(0, 4, 0, -5) },
+                new Grid
+                {
+                    ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+                    Children =
+                    {
+                        new VerticalStackLayout { Spacing = 3, Children =
+                        {
+                            new Label { Text = "ТВОЯ НОЧЬ. ТВОЙ ЗВУК.", FontSize = 9, CharacterSpacing = 2.2, TextColor = Color.FromArgb("#A99FFF") },
+                            new Label { Text = "Погрузись в музыку", FontSize = 27, FontAttributes = FontAttributes.Bold, TextColor = Colors.White }
+                        }},
+                        new Border { GridColumn = 1, WidthRequest = 42, HeightRequest = 42, Stroke = Color.FromArgb("#39334F"), BackgroundColor = Color.FromArgb("#191824"), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 21 }, Content = new Label { Text = "☾", FontSize = 23, TextColor = Color.FromArgb("#C5BBFF"), HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center } }
+                    }
+                },
                 new Border
                 {
-                    Stroke = Color.FromArgb("#3A3454"), StrokeThickness = 1,
-                    Background = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb("#28233C"), 0), new GradientStop(Color.FromArgb("#11131D"), 1) }, new Point(0,0), new Point(1,1)),
-                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 22 }, Padding = 17,
-                    Content = new VerticalStackLayout { Spacing = 11, Children =
+                    Stroke = Color.FromArgb("#55477D"), StrokeThickness = 1,
+                    Background = new LinearGradientBrush(new GradientStopCollection
                     {
-                        new Label { Text = "МОЯ ВОЛНА", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#B9AEFF") },
-                        new Label { Text = "Музыка под\nтвоё настроение", FontSize = 26, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                        new Label { Text = "Твой личный маршрут сквозь ночные звуки.", FontSize = 12, TextColor = Color.FromArgb("#B5B4C2") },
-                        CreateVisualizer(), moodStatus,
-                        new HorizontalStackLayout { Spacing = 6, Children = { CreateMoodButton("Night"), CreateMoodButton("Dream"), CreateMoodButton("Melancholy"), CreateMoodButton("Energy") } },
+                        new GradientStop(Color.FromArgb("#393052"), 0),
+                        new GradientStop(Color.FromArgb("#211D34"), 0.52f),
+                        new GradientStop(Color.FromArgb("#11131D"), 1)
+                    }, new Point(0,0), new Point(1,1)),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 25 },
+                    Padding = new Thickness(18, 18),
+                    Content = new VerticalStackLayout { Spacing = 12, Children =
+                    {
+                        new Label { Text = "✦  NOCTURNE MOOD", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#C6B9FF") },
+                        new Label { Text = "Музыка, которая\nчувствует момент.", FontSize = 28, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, LineHeight = 1.05 },
+                        new Label { Text = "Выбери состояние — мы найдём звучание твоего вечера.", FontSize = 12, TextColor = Color.FromArgb("#C1BDCE") },
+                        CreateVisualizer(),
+                        moodStatus,
+                        new FlexLayout { Direction = FlexDirection.Row, Wrap = FlexWrap.Wrap, JustifyContent = FlexJustify.Start, Children =
+                        {
+                            CreateMoodButton("Night"), CreateMoodButton("Dream"), CreateMoodButton("Melancholy"), CreateMoodButton("Energy")
+                        }},
                         CreateDiscoverButton()
                     }}
                 },
+                new Grid
+                {
+                    ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+                    Children =
+                    {
+                        new Label { Text = "Продолжить звучание", FontSize = 19, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, VerticalTextAlignment = TextAlignment.Center },
+                        new Label { Text = "PLAYER", FontSize = 9, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#77738E"), VerticalTextAlignment = TextAlignment.Center, GridColumn = 1 }
+                    }
+                },
                 playerCard,
-                new Label { Text = "Недавно прослушано", FontSize = 21, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                new Label { Text = "Твои последние треки появятся здесь по мере прослушивания.", FontSize = 12, TextColor = Color.FromArgb("#888A9C") },
-                new Label { Text = "Сделано для тебя", FontSize = 21, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                new HorizontalStackLayout { Spacing = 8, Children = { CreateJourneyButton("🌧", "После дождя", "rainy night ambient"), CreateJourneyButton("✧", "Космос", "space ambient"), CreateJourneyButton("☾", "Ночная дорога", "night drive synthwave") } },
+                new VerticalStackLayout { Spacing = 10, Children =
+                {
+                    new Label { Text = "Музыкальные путешествия", FontSize = 19, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                    new Label { Text = "Выбери атмосферу и отправляйся в путь.", FontSize = 11, TextColor = Color.FromArgb("#89899C") },
+                    new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = new HorizontalStackLayout { Spacing = 9, Children =
+                    {
+                        CreateJourneyButton("🌧", "После дождя", "rainy night ambient"),
+                        CreateJourneyButton("✧", "Космос", "space ambient"),
+                        CreateJourneyButton("☾", "Ночная дорога", "night drive synthwave"),
+                        CreateJourneyButton("🌌", "Тихий город", "late night city chill")
+                    }}}
+                }},
+                new Border
+                {
+                    Stroke = Color.FromArgb("#29283A"), StrokeThickness = 1,
+                    BackgroundColor = Color.FromArgb("#12131D"),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 },
+                    Padding = 15,
+                    Content = new VerticalStackLayout { Spacing = 7, Children =
+                    {
+                        new Label { Text = "ТВОЯ МУЗЫКА — ТВОИ ПРАВИЛА", FontSize = 9, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#A99FFF") },
+                        new Label { Text = "Собери свою ночную коллекцию", FontSize = 17, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                        new Label { Text = "Добавляй любимые треки, сохраняй музыку офлайн и возвращайся к ней в любой момент.", FontSize = 11, TextColor = Color.FromArgb("#9292A4") },
+                        MakeButton("♫  Открыть медиатеку", "#302B49")
+                    }}
+                },
                 shareButton
             }
         }};
