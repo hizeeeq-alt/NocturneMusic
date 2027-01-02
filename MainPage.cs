@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Maui.ApplicationModel.DataTransfer;
 
@@ -18,6 +19,9 @@ namespace NocturneMusic;
 public sealed class MainPage : ContentPage
 {
     const string AudiusApi = "https://discoveryprovider.audius.co/v1";
+    static string SoundCloudClientId = "";
+    static DateTimeOffset SoundCloudClientIdExpiresAt = DateTimeOffset.MinValue;
+    static readonly SemaphoreSlim SoundCloudClientIdLock = new(1, 1);
     // Each user stores their own Yandex Music OAuth token locally on this device.
     string YandexToken { get; set; } = "";
     static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
@@ -496,7 +500,7 @@ public sealed class MainPage : ContentPage
         var query = searchEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(query)) { searchStatus.Text = "Введи название песни или исполнителя"; return; }
         searchResults.Clear();
-        searchStatus.Text = "Ищем в YouTube Music (RU/KZ), Яндекс Музыке, Audius и YouTube…";
+        searchStatus.Text = "Ищем в SoundCloud, YouTube Music (RU/KZ), Яндекс Музыке, Audius и YouTube…";
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
 
@@ -525,6 +529,7 @@ public sealed class MainPage : ContentPage
 
         var yandexTask = string.IsNullOrWhiteSpace(YandexToken) ? Task.CompletedTask : SearchYandexAsync(query, found, errors);
         var youTubeMusicTask = SearchYouTubeMusicAsync(query, found, errors);
+        var soundCloudTask = SearchSoundCloudAsync(query, found, errors);
 
         var videoTask = Task.Run(async () =>
         {
@@ -558,10 +563,10 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask, yandexTask, youTubeMusicTask);
+        await Task.WhenAll(audiusTask, videoTask, yandexTask, youTubeMusicTask, soundCloudTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
-            .Select(group => group.OrderByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal)).First())
+            .Select(group => group.OrderByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.Id.StartsWith("soundcloud:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal)).First())
             .OrderByDescending(t => t.CanDownload)
             .ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal))
             .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
@@ -576,6 +581,167 @@ public sealed class MainPage : ContentPage
             : (errors.Count > 0 ? "Источники временно недоступны или ничего не найдено." : "Ничего не найдено. Попробуй другой запрос.");
     }
 
+
+    async Task SearchSoundCloudAsync(string query, List<OnlineTrack> found, List<string> errors)
+    {
+        try
+        {
+            var clientId = await GetSoundCloudClientIdAsync();
+            var url = "https://api-v2.soundcloud.com/search/tracks?q=" + Uri.EscapeDataString(query) +
+                      "&limit=25&client_id=" + Uri.EscapeDataString(clientId);
+            using var response = await Http.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (!json.RootElement.TryGetProperty("collection", out var collection) || collection.ValueKind != JsonValueKind.Array)
+                return;
+
+            foreach (var item in collection.EnumerateArray())
+            {
+                var id = item.TryGetProperty("id", out var idNode) ? idNode.ToString() : "";
+                var title = ReadString(item, "title");
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title)) continue;
+                var policy = ReadString(item, "policy");
+                if (policy is "SNIP" or "BLOCK" || (item.TryGetProperty("snipped", out var snipped) && snipped.ValueKind == JsonValueKind.True))
+                    continue;
+                if (!item.TryGetProperty("media", out var media) ||
+                    !media.TryGetProperty("transcodings", out var transcodings) ||
+                    transcodings.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                var playable = transcodings.EnumerateArray().Where(IsPlayableSoundCloudTranscoding).ToList();
+                if (playable.Count == 0) continue;
+                var canDownload = playable.Any(t => ReadString(t.GetProperty("format"), "protocol") == "progressive");
+                var artist = item.TryGetProperty("user", out var user)
+                    ? (ReadString(user, "username") is { Length: > 0 } username ? username : ReadString(user, "name"))
+                    : "";
+                if (string.IsNullOrWhiteSpace(artist) && item.TryGetProperty("publisher_metadata", out var metadata))
+                    artist = ReadString(metadata, "artist");
+                if (string.IsNullOrWhiteSpace(artist)) artist = "SoundCloud";
+                var artwork = ReadString(item, "artwork_url");
+                if (string.IsNullOrWhiteSpace(artwork) && item.TryGetProperty("user", out var artistNode))
+                    artwork = ReadString(artistNode, "avatar_url");
+                if (!string.IsNullOrWhiteSpace(artwork))
+                    artwork = artwork.Replace("-large", "-t500x500", StringComparison.Ordinal);
+                var permalink = ReadString(item, "permalink_url");
+                var duration = item.TryGetProperty("full_duration", out var fullDuration) && fullDuration.TryGetInt64(out var fullMs)
+                    ? fullMs : (item.TryGetProperty("duration", out var durationNode) && durationNode.TryGetInt64(out var ms) ? ms : 0);
+                if (duration > 0 && duration <= 30000) continue;
+
+                lock (found)
+                    found.Add(new OnlineTrack("soundcloud:" + id, title, artist, artwork, permalink,
+                        canDownload ? "SoundCloud · полный трек" : "SoundCloud · потоковое воспроизведение",
+                        "", permalink, canDownload));
+            }
+        }
+        catch { lock (errors) errors.Add("SoundCloud"); }
+    }
+
+    static bool IsPlayableSoundCloudTranscoding(JsonElement transcoding)
+    {
+        if (!transcoding.TryGetProperty("format", out var format)) return false;
+        var protocol = ReadString(format, "protocol").ToLowerInvariant();
+        var mime = ReadString(format, "mime_type").ToLowerInvariant();
+        var preset = ReadString(transcoding, "preset").ToLowerInvariant();
+        if (protocol is not ("progressive" or "hls")) return false;
+        if (preset == "abr_sq" || mime.Contains("mpegurl", StringComparison.Ordinal)) return false;
+        if (protocol.Contains("encrypted") || protocol.Contains("drm") ||
+            mime.Contains("encrypted") || mime.Contains("drm") || mime.Contains("fairplay"))
+            return false;
+        return !string.IsNullOrWhiteSpace(ReadString(transcoding, "url"));
+    }
+
+    async Task<string> GetSoundCloudClientIdAsync(bool forceRefresh = false)
+    {
+        if (!forceRefresh && !string.IsNullOrWhiteSpace(SoundCloudClientId) &&
+            SoundCloudClientIdExpiresAt > DateTimeOffset.UtcNow)
+            return SoundCloudClientId;
+
+        await SoundCloudClientIdLock.WaitAsync();
+        try
+        {
+            if (!forceRefresh && !string.IsNullOrWhiteSpace(SoundCloudClientId) &&
+                SoundCloudClientIdExpiresAt > DateTimeOffset.UtcNow)
+                return SoundCloudClientId;
+
+            using var homepage = await Http.GetAsync("https://soundcloud.com");
+            homepage.EnsureSuccessStatusCode();
+            var html = await homepage.Content.ReadAsStringAsync();
+            var scripts = Regex.Matches(html, @"src=""(https://a-v2\.sndcdn\.com/assets/[^""]+\.js)""")
+                .Select(m => m.Groups[1].Value).TakeLast(8).Reverse().ToList();
+            foreach (var scriptUrl in scripts)
+            {
+                try
+                {
+                    var script = await Http.GetStringAsync(scriptUrl);
+                    var match = Regex.Match(script, @"client_id\s*[:=]\s*[""']([a-zA-Z0-9]{32})[""']");
+                    if (!match.Success) continue;
+                    SoundCloudClientId = match.Groups[1].Value;
+                    SoundCloudClientIdExpiresAt = DateTimeOffset.UtcNow.AddMinutes(25);
+                    return SoundCloudClientId;
+                }
+                catch { }
+            }
+            throw new InvalidOperationException("SoundCloud временно не выдал данные для поиска. Попробуй позже.");
+        }
+        finally { SoundCloudClientIdLock.Release(); }
+    }
+
+    async Task<string> ResolveSoundCloudStreamUrlAsync(string trackKey)
+    {
+        var id = trackKey.StartsWith("soundcloud:", StringComparison.Ordinal)
+            ? trackKey.Substring("soundcloud:".Length) : trackKey;
+        if (string.IsNullOrWhiteSpace(id)) throw new InvalidOperationException("Не удалось определить ID трека SoundCloud.");
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var clientId = await GetSoundCloudClientIdAsync(attempt > 0);
+            using var trackResponse = await Http.GetAsync("https://api-v2.soundcloud.com/tracks/" +
+                Uri.EscapeDataString(id) + "?client_id=" + Uri.EscapeDataString(clientId));
+            if ((int)trackResponse.StatusCode is 401 or 403) continue;
+            trackResponse.EnsureSuccessStatusCode();
+            using var trackJson = JsonDocument.Parse(await trackResponse.Content.ReadAsStringAsync());
+            var track = trackJson.RootElement;
+            if (ReadString(track, "policy") is "SNIP" or "BLOCK" ||
+                (track.TryGetProperty("snipped", out var snipped) && snipped.ValueKind == JsonValueKind.True))
+                throw new InvalidOperationException("SoundCloud разрешает только короткий фрагмент этого трека.");
+
+            if (!track.TryGetProperty("media", out var media) ||
+                !media.TryGetProperty("transcodings", out var transcodings) ||
+                transcodings.ValueKind != JsonValueKind.Array)
+                throw new InvalidOperationException("SoundCloud не предоставил доступный аудиопоток.");
+
+            var authorization = ReadString(track, "track_authorization");
+            var ordered = transcodings.EnumerateArray().Where(IsPlayableSoundCloudTranscoding)
+                .OrderBy(t => ReadString(t.GetProperty("format"), "protocol") == "progressive" ? 0 : 1).ToList();
+            foreach (var transcoding in ordered)
+            {
+                var endpoint = ReadString(transcoding, "url");
+                if (string.IsNullOrWhiteSpace(endpoint)) continue;
+                var separator = endpoint.Contains('?') ? "&" : "?";
+                var resolveUrl = endpoint + separator + "client_id=" + Uri.EscapeDataString(clientId);
+                if (!string.IsNullOrWhiteSpace(authorization))
+                    resolveUrl += "&track_authorization=" + Uri.EscapeDataString(authorization);
+                try
+                {
+                    using var streamResponse = await Http.GetAsync(resolveUrl);
+                    if ((int)streamResponse.StatusCode is 401 or 403) break;
+                    if (!streamResponse.IsSuccessStatusCode) continue;
+                    using var streamJson = JsonDocument.Parse(await streamResponse.Content.ReadAsStringAsync());
+                    var streamUrl = ReadString(streamJson.RootElement, "url");
+                    if (string.IsNullOrWhiteSpace(streamUrl) ||
+                        streamUrl.Contains("/preview/", StringComparison.OrdinalIgnoreCase) ||
+                        streamUrl.Contains("cf-preview-media", StringComparison.OrdinalIgnoreCase) ||
+                        streamUrl.Contains("cbc-encrypted", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    return streamUrl;
+                }
+                catch { }
+            }
+            if (attempt == 0) continue;
+            throw new InvalidOperationException("SoundCloud не вернул доступный полный аудиопоток для этого трека.");
+        }
+        throw new InvalidOperationException("Не удалось обновить доступ SoundCloud. Попробуй ещё раз.");
+    }
 
     Button MakeYandexSettingsButton()
     {
@@ -928,7 +1094,9 @@ public sealed class MainPage : ContentPage
             {
                 var streamUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal)
                     ? await ResolveYandexStreamUrlAsync(track.Id)
-                    : (!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
+                    : track.Id.StartsWith("soundcloud:", StringComparison.Ordinal)
+                        ? await ResolveSoundCloudStreamUrlAsync(track.Id)
+                        : (!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
                 using var response = await Http.GetAsync(streamUrl, HttpCompletionOption.ResponseHeadersRead);
                 response.EnsureSuccessStatusCode();
                 await using var input = await response.Content.ReadAsStreamAsync();
@@ -949,7 +1117,7 @@ public sealed class MainPage : ContentPage
 
     async void PlayOnline(OnlineTrack track)
     {
-        if (!track.CanDownload && !string.IsNullOrWhiteSpace(track.ExternalUrl))
+        if (!track.CanDownload && !track.Id.StartsWith("soundcloud:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(track.ExternalUrl))
         {
             try { await Launcher.Default.OpenAsync(track.ExternalUrl); }
             catch (Exception ex) { await DisplayAlert("Не удалось открыть источник", ex.Message, "OK"); }
@@ -960,7 +1128,9 @@ public sealed class MainPage : ContentPage
         {
             streamUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal)
                 ? await ResolveYandexStreamUrlAsync(track.Id)
-                : (!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
+                : track.Id.StartsWith("soundcloud:", StringComparison.Ordinal)
+                    ? await ResolveSoundCloudStreamUrlAsync(track.Id)
+                    : (!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
         }
         catch (Exception ex)
         {
@@ -997,7 +1167,7 @@ public sealed class MainPage : ContentPage
             currentTrackTitle = track.Title;
             currentTrackArtist = track.Artist;
             currentTrackKey = track.Id;
-            currentShareUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal)
+            currentShareUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal) || track.Id.StartsWith("soundcloud:", StringComparison.Ordinal)
                 ? track.ExternalUrl
                 : (string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink);
             artwork.Source = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artUri) ? ImageSource.FromUri(artUri) : null;
