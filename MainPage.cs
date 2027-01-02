@@ -494,35 +494,9 @@ public sealed class MainPage : ContentPage
         var query = searchEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(query)) { searchStatus.Text = "Введи название песни или исполнителя"; return; }
         searchResults.Clear();
-        searchStatus.Text = "Ищем в YouTube Music (RU/KZ), Яндекс Музыке, Apple Music, Audius и YouTube…";
+        searchStatus.Text = "Ищем в YouTube Music (RU/KZ), Яндекс Музыке, Audius и YouTube…";
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
-
-        var appleTask = Task.Run(async () =>
-        {
-            foreach (var country in new[] { "RU", "KZ" })
-            {
-                try
-                {
-                    var url = $"https://itunes.apple.com/search?term={Uri.EscapeDataString(query)}&country={country}&media=music&entity=song&limit=35";
-                    using var response = await Http.GetAsync(url);
-                    response.EnsureSuccessStatusCode();
-                    using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-                    if (!json.RootElement.TryGetProperty("results", out var data) || data.ValueKind != JsonValueKind.Array) continue;
-                    foreach (var item in data.EnumerateArray())
-                    {
-                        var id = item.TryGetProperty("trackId", out var idValue) ? idValue.ToString() : "";
-                        var name = ReadString(item, "trackName");
-                        var artist = ReadString(item, "artistName");
-                        var preview = ReadString(item, "previewUrl");
-                        var art = ReadString(item, "artworkUrl100");
-                        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name) && Uri.TryCreate(preview, UriKind.Absolute, out _))
-                            lock (found) found.Add(new OnlineTrack("itunes:" + id, name, artist, art, "", "Apple Music · фрагмент 30 сек.", preview, "", true));
-                    }
-                }
-                catch { }
-            }
-        });
 
         var audiusTask = Task.Run(async () =>
         {
@@ -582,7 +556,7 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask, appleTask, yandexTask, youTubeMusicTask);
+        await Task.WhenAll(audiusTask, videoTask, yandexTask, youTubeMusicTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal)).First())
