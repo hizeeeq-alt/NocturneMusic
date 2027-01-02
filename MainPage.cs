@@ -1187,7 +1187,7 @@ public sealed class MainPage : ContentPage
     {
         var trackId = trackKey.StartsWith("yandex:", StringComparison.Ordinal) ? trackKey.Substring("yandex:".Length) : trackKey;
         if (string.IsNullOrWhiteSpace(trackId)) throw new InvalidOperationException("Не удалось определить ID трека.");
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.music.yandex.net/tracks/" + Uri.EscapeDataString(trackId) + "/download-info");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.music.yandex.net/tracks/" + Uri.EscapeDataString(trackId) + "/download-info?from=web-main&external-domain=music.yandex.ru&overloading=false");
         request.Headers.TryAddWithoutValidation("Authorization", "OAuth " + YandexToken);
         request.Headers.TryAddWithoutValidation("X-Yandex-Music-Client", "YandexMusicAndroid/24023621");
         request.Headers.TryAddWithoutValidation("User-Agent", "NocturneMusic/1.0");
@@ -1270,10 +1270,15 @@ public sealed class MainPage : ContentPage
 
     async void PlayOnline(OnlineTrack track)
     {
-        if (!track.CanDownload && !track.Id.StartsWith("soundcloud:", StringComparison.Ordinal) && !track.Id.StartsWith("jamendo:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(track.ExternalUrl))
+        if (!track.CanDownload && !track.Id.StartsWith("soundcloud:", StringComparison.Ordinal) && !track.Id.StartsWith("jamendo:", StringComparison.Ordinal) && !track.Id.StartsWith("youtube-music:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(track.ExternalUrl))
         {
             try { await Launcher.Default.OpenAsync(track.ExternalUrl); }
             catch (Exception ex) { await DisplayAlert("Не удалось открыть источник", ex.Message, "OK"); }
+            return;
+        }
+        if (track.Id.StartsWith("youtube-music:", StringComparison.Ordinal))
+        {
+            await ShowYouTubePlayerAsync(track);
             return;
         }
         string streamUrl;
@@ -1331,6 +1336,48 @@ public sealed class MainPage : ContentPage
 #else
         SetNowPlaying(track.Title);
 #endif
+    }
+
+    async Task ShowYouTubePlayerAsync(OnlineTrack track)
+    {
+        var videoId = track.Id.Substring("youtube-music:".Length);
+        if (string.IsNullOrWhiteSpace(videoId) || videoId.Any(ch => !char.IsLetterOrDigit(ch) && ch != '_' && ch != '-'))
+        {
+            await DisplayAlert("YouTube Music", "Не удалось определить ID видео.", "OK");
+            return;
+        }
+
+        var close = MakeButton("Закрыть плеер", "#252637");
+        var page = new ContentPage
+        {
+            Title = "YouTube Music",
+            BackgroundColor = Color.FromArgb("#090A10")
+        };
+        close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        var playerWebView = new WebView
+        {
+            Source = new HtmlWebViewSource
+            {
+                BaseUrl = "https://www.youtube.com",
+                Html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'></head><body style='margin:0;background:#090a10;display:flex;align-items:center;min-height:100vh'><iframe style='width:100%;aspect-ratio:16/9;border:0' src='https://www.youtube.com/embed/" + videoId + "?autoplay=1&playsinline=1&enablejsapi=1&origin=https%3A%2F%2Fwww.youtube.com' title='YouTube player' allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share' allowfullscreen></iframe></body></html>"
+            }
+        };
+        page.Content = new Grid
+        {
+            Padding = new Thickness(14, 18),
+            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) },
+            Children =
+            {
+                new Label { Text = track.Title, FontSize = 18, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, LineBreakMode = LineBreakMode.TailTruncation },
+                new Label { Text = track.Artist, FontSize = 12, TextColor = Color.FromArgb("#A99FFF"), Margin = new Thickness(0, 34, 0, 12) },
+                playerWebView,
+                close
+            }
+        };
+        Grid.SetRow(playerWebView, 2);
+        Grid.SetRow(close, 1);
+        close.Margin = new Thickness(0, 34, 0, 0);
+        await Navigation.PushModalAsync(page);
     }
 
     async Task AddTrack()
