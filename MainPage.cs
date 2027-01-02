@@ -124,7 +124,7 @@ public sealed class MainPage : ContentPage
         searchField.Add(searchEntry, 0); searchField.Add(clearSearchButton, 1);
         var searchButton = MakeButton("⌕  Найти музыку", "#7667F5");
         searchButton.Clicked += async (_, _) => await SearchMusic();
-        searchStatus = new Label { Text = "Поиск по каталогу Audius", FontSize = 11, TextColor = Color.FromArgb("#888A9C") };
+        searchStatus = new Label { Text = "Поиск по русскому и мировому каталогам: YouTube Music, Яндекс, Apple и Audius", FontSize = 11, TextColor = Color.FromArgb("#888A9C") };
 
         onlineList = new CollectionView
         {
@@ -494,7 +494,7 @@ public sealed class MainPage : ContentPage
         var query = searchEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(query)) { searchStatus.Text = "Введи название песни или исполнителя"; return; }
         searchResults.Clear();
-        searchStatus.Text = "Ищем в Audius, Apple Music, YouTube и Яндекс Музыке…";
+        searchStatus.Text = "Ищем в YouTube Music (RU/KZ), Яндекс Музыке, Apple Music, Audius и YouTube…";
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
 
@@ -548,6 +548,7 @@ public sealed class MainPage : ContentPage
         });
 
         var yandexTask = string.IsNullOrWhiteSpace(YandexToken) ? Task.CompletedTask : SearchYandexAsync(query, found, errors);
+        var youTubeMusicTask = SearchYouTubeMusicAsync(query, found, errors);
 
         var videoTask = Task.Run(async () =>
         {
@@ -581,11 +582,12 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask, appleTask, yandexTask);
+        await Task.WhenAll(audiusTask, videoTask, appleTask, yandexTask, youTubeMusicTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
-            .Select(group => group.OrderByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).First())
+            .Select(group => group.OrderByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal)).First())
             .OrderByDescending(t => t.CanDownload)
+            .ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal))
             .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
             .Take(50)
             .ToList();
@@ -608,7 +610,7 @@ public sealed class MainPage : ContentPage
         var playableCount = unique.Count(t => t.CanDownload);
         var externalCount = unique.Count - playableCount + 1;
         searchStatus.Text = unique.Count > 0
-            ? $"Найдено: {unique.Count} · доступны для воспроизведения: {playableCount} · внешние: {externalCount}"
+            ? $"Найдено: {unique.Count} · в приложении: {playableCount} · открыть в музыкальном сервисе: {externalCount}"
             : "Ничего не найдено. Попробуй другой запрос.";
         if (searchResults.Count == 0 && errors.Count == 2)
             searchStatus.Text = "Источники временно недоступны. Попробуй позже.";
@@ -706,6 +708,168 @@ public sealed class MainPage : ContentPage
         };
         cancel.Clicked += async (_, _) => await Navigation.PopModalAsync();
         await Navigation.PushModalAsync(page);
+    }
+
+    async Task SearchYouTubeMusicAsync(string query, List<OnlineTrack> found, List<string> errors)
+    {
+        var tasks = new[] { "RU", "KZ" }.Select(async country =>
+        {
+            try
+            {
+                var requestBody = JsonSerializer.Serialize(new
+                {
+                    context = new
+                    {
+                        client = new
+                        {
+                            clientName = "WEB_REMIX",
+                            clientVersion = "1.20261001.01.00",
+                            hl = "ru",
+                            gl = country
+                        }
+                    },
+                    query,
+                    paramsValue = "EgWKAQIIAWoOEAMQBBAJEAoQBRAQEBU="
+                }).Replace("\"paramsValue\"", "\"params\"");
+                using var request = new HttpRequestMessage(HttpMethod.Post, "https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+                {
+                    Content = new StringContent(requestBody, Encoding.UTF8, "application/json")
+                };
+                request.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", "67");
+                request.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", "1.20261001.01.00");
+                request.Headers.TryAddWithoutValidation("Origin", "https://music.youtube.com");
+                request.Headers.TryAddWithoutValidation("Referer", "https://music.youtube.com/");
+                request.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
+                using var response = await Http.SendAsync(request);
+                response.EnsureSuccessStatusCode();
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                foreach (var renderer in FindMusicRenderers(json.RootElement))
+                {
+                    var columns = renderer.TryGetProperty("flexColumns", out var flexColumns) && flexColumns.ValueKind == JsonValueKind.Array
+                        ? flexColumns.EnumerateArray().ToList()
+                        : new List<JsonElement>();
+                    if (columns.Count == 0) continue;
+                    var titleParts = CollectRendererText(columns[0]);
+                    var title = titleParts.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) ?? "";
+                    if (string.IsNullOrWhiteSpace(title)) continue;
+                    var artist = columns.Count > 1
+                        ? CollectRendererText(columns[1]).Where(s => !string.IsNullOrWhiteSpace(s) && s != "•" && !s.Contains("views", StringComparison.OrdinalIgnoreCase)).Take(2).Aggregate("", (a, b) => string.IsNullOrEmpty(a) ? b : a + ", " + b)
+                        : "YouTube Music";
+                    var videoId = FindStringProperty(renderer, "videoId");
+                    if (string.IsNullOrWhiteSpace(videoId)) continue;
+                    var artworkUrl = FindMusicThumbnail(renderer);
+                    var externalUrl = "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(videoId);
+                    lock (found)
+                        found.Add(new OnlineTrack("youtube-music:" + videoId, title, string.IsNullOrWhiteSpace(artist) ? "YouTube Music" : artist, artworkUrl, "", "YouTube Music · открыть трек", "", externalUrl, false));
+                }
+            }
+            catch
+            {
+                lock (errors) errors.Add("YouTube Music " + country);
+            }
+        });
+        await Task.WhenAll(tasks);
+    }
+
+    static IEnumerable<JsonElement> FindMusicRenderers(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in node.EnumerateObject())
+            {
+                if (property.Name == "musicResponsiveListItemRenderer" && property.Value.ValueKind == JsonValueKind.Object)
+                    yield return property.Value;
+                foreach (var nested in FindMusicRenderers(property.Value))
+                    yield return nested;
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in node.EnumerateArray())
+                foreach (var nested in FindMusicRenderers(item))
+                    yield return nested;
+        }
+    }
+
+    static List<string> CollectRendererText(JsonElement node)
+    {
+        var values = new List<string>();
+        CollectRendererTextCore(node, values);
+        return values.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    static void CollectRendererTextCore(JsonElement node, List<string> values)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in node.EnumerateObject())
+            {
+                if ((property.Name == "text" || property.Name == "simpleText") && property.Value.ValueKind == JsonValueKind.String)
+                {
+                    var value = property.Value.GetString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(value)) values.Add(value);
+                }
+                else CollectRendererTextCore(property.Value, values);
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in node.EnumerateArray()) CollectRendererTextCore(item, values);
+        }
+    }
+
+    static string FindStringProperty(JsonElement node, string propertyName)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in node.EnumerateObject())
+            {
+                if (property.Name == propertyName && property.Value.ValueKind == JsonValueKind.String)
+                {
+                    var value = property.Value.GetString();
+                    if (!string.IsNullOrWhiteSpace(value)) return value;
+                }
+                var nested = FindStringProperty(property.Value, propertyName);
+                if (!string.IsNullOrWhiteSpace(nested)) return nested;
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in node.EnumerateArray())
+            {
+                var nested = FindStringProperty(item, propertyName);
+                if (!string.IsNullOrWhiteSpace(nested)) return nested;
+            }
+        }
+        return "";
+    }
+
+    static string FindMusicThumbnail(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in node.EnumerateObject())
+            {
+                if (property.Name == "thumbnails" && property.Value.ValueKind == JsonValueKind.Array)
+                {
+                    var urls = property.Value.EnumerateArray()
+                        .Select(item => item.ValueKind == JsonValueKind.Object && item.TryGetProperty("url", out var url) ? url.GetString() : null)
+                        .Where(url => !string.IsNullOrWhiteSpace(url)).ToList();
+                    if (urls.Count > 0) return urls[^1]!;
+                }
+                var nested = FindMusicThumbnail(property.Value);
+                if (!string.IsNullOrWhiteSpace(nested)) return nested;
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in node.EnumerateArray())
+            {
+                var nested = FindMusicThumbnail(item);
+                if (!string.IsNullOrWhiteSpace(nested)) return nested;
+            }
+        }
+        return "";
     }
 
     async Task SearchYandexAsync(string query, List<OnlineTrack> found, List<string> errors)
