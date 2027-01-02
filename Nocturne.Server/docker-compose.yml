@@ -1,0 +1,16 @@
+services:
+  nocturne-server:
+    build:
+      context: .
+      dockerfile: Nocturne.Server/Dockerfile
+    container_name: nocturne-music-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      NOCTURNE_ADMIN_KEY: ${NOCTURNE_ADMIN_KEY:?Set NOCTURNE_ADMIN_KEY in .env}
+      NOCTURNE_STORAGE_PATH: /var/lib/nocturne
+    volumes:
+      - nocturne-data:/var/lib/nocturne
+volumes:
+  nocturne-data:
