@@ -68,6 +68,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: NocturneMusic-Android-APK
-          path: bin/Release/net8.0-android/publish/*.apk
+          path: bin/Release/net8.0-android/android-arm64/*-Signed.apk
           if-no-files-found: error
           retention-days: 14
