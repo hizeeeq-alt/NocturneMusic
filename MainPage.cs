@@ -46,6 +46,8 @@ public sealed class MainPage : ContentPage
     string selectedMood = "Night";
 #if ANDROID
     MediaPlayer? player;
+    bool playbackCompleted;
+    OnlineTrack? currentOnlineTrack;
 #endif
 
     public MainPage()
@@ -988,11 +990,25 @@ public sealed class MainPage : ContentPage
         try
         {
             Stop();
-            player = new MediaPlayer();
-            player.SetDataSource(streamUrl);
-            player.Prepared += (_, _) => MainThread.BeginInvokeOnMainThread(() => player?.Start());
-            player.Error += (_, args) => MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", $"Не удалось открыть «{track.Title}». Попробуй другой трек.", "OK"));
-            player.PrepareAsync();
+            currentOnlineTrack = track;
+            playbackCompleted = false;
+            var activePlayer = new MediaPlayer();
+            player = activePlayer;
+            activePlayer.SetDataSource(streamUrl);
+            activePlayer.Prepared += (_, _) => MainThread.BeginInvokeOnMainThread(() =>
+            {
+                if (ReferenceEquals(player, activePlayer)) activePlayer.Start();
+            });
+            activePlayer.Completion += (_, _) => MainThread.BeginInvokeOnMainThread(() =>
+            {
+                if (ReferenceEquals(player, activePlayer)) playbackCompleted = true;
+            });
+            activePlayer.Error += (_, args) => MainThread.BeginInvokeOnMainThread(async () =>
+            {
+                if (ReferenceEquals(player, activePlayer))
+                    await DisplayAlert("Ошибка воспроизведения", $"Не удалось продолжить «{track.Title}». Проверь подключение или открой трек в Яндекс Музыке.", "OK");
+            });
+            activePlayer.PrepareAsync();
             SetNowPlaying($"{track.Title} — {track.Artist}");
             currentTrackTitle = track.Title;
             currentTrackArtist = track.Artist;
@@ -1048,6 +1064,8 @@ public sealed class MainPage : ContentPage
             currentTrackTitle = track.Name;
             currentTrackArtist = "";
             currentTrackKey = track.Path;
+            currentOnlineTrack = null;
+            playbackCompleted = false;
             currentShareUrl = "";
             artwork.Source = null;
             UpdateFavoriteButton();
@@ -1069,6 +1087,8 @@ public sealed class MainPage : ContentPage
 #if ANDROID
         try { player?.Stop(); player?.Release(); player?.Dispose(); } catch { }
         player = null;
+        playbackCompleted = false;
+        currentOnlineTrack = null;
 #endif
         SetNowPlaying("Ничего не играет");
         currentTrackKey = "";
@@ -1136,6 +1156,12 @@ public sealed class MainPage : ContentPage
         try
         {
             if (player == null) { PlaySelected(); return; }
+            if (playbackCompleted && currentOnlineTrack is OnlineTrack onlineTrack)
+            {
+                playbackCompleted = false;
+                PlayOnline(onlineTrack);
+                return;
+            }
             if (player.IsPlaying) player.Pause();
             else player.Start();
         }
