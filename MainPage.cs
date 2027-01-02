@@ -737,7 +737,7 @@ public sealed class MainPage : ContentPage
                 }).Replace("\"paramsValue\"", "\"params\"");
                 using var request = new HttpRequestMessage(HttpMethod.Post, "https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
                 {
-                    Content = new StringContent(requestBody, Encoding.UTF8, "application/json")
+                    Content = new StringContent(requestBody, System.Text.Encoding.UTF8, "application/json")
                 };
                 request.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", "67");
                 request.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", "1.20261001.01.00");
