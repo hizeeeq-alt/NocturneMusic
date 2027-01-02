@@ -46,19 +46,24 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           JAVA_TOOL_OPTIONS: -Xmx4g
         run: |
+          set +e
           dotnet publish NocturneMusic.csproj -f net8.0-android -c Release \
+            -r android-arm64 \
+            -v:diag \
             -p:RunAOTCompilation=false \
             -p:AndroidEnableProfiledAot=false \
             -p:AndroidPackageFormat=apk \
             -p:AndroidLinkMode=None \
-            -r android-arm64 \
             -p:AndroidSdkDirectory=$ANDROID_SDK_ROOT \
             -p:JavaSdkDirectory=$JAVA_HOME \
             -p:AndroidKeyStore=true \
             -p:AndroidSigningKeyStore=$RUNNER_TEMP/nocturne-release.jks \
             -p:AndroidSigningKeyAlias=nocturne \
             -p:AndroidSigningKeyPass="$ANDROID_KEYSTORE_PASSWORD" \
-            -p:AndroidSigningStorePass="$ANDROID_KEYSTORE_PASSWORD"
+            -p:AndroidSigningStorePass="$ANDROID_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/nocturne-build.log" 2>&1
+          build_status=$?
+          grep -n -E -B 8 -A 18 'MSB6006|R8|D8|Exception|OutOfMemory|error|java' "$RUNNER_TEMP/nocturne-build.log" | tail -n 300 || true
+          exit "$build_status"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
