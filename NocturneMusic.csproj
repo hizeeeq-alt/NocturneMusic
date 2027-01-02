@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="8.0.100" />
+    <Compile Remove="Nocturne.Server/**/*.cs" />
     <Compile Remove="dotnet/**/*.cs" />
     <Compile Remove="dotnet/**/**/*.cs" />
     <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#090A10" />
