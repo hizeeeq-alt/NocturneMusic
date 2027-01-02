@@ -126,7 +126,7 @@ public sealed class MainPage : ContentPage
         searchField.Add(searchEntry, 0); searchField.Add(clearSearchButton, 1);
         var searchButton = MakeButton("⌕  Найти музыку", "#7667F5");
         searchButton.Clicked += async (_, _) => await SearchMusic();
-        searchStatus = new Label { Text = "Поиск по русскому и мировому каталогам: YouTube Music, Яндекс, Apple и Audius", FontSize = 11, TextColor = Color.FromArgb("#888A9C") };
+        searchStatus = new Label { Text = "Поиск по русскому и мировому каталогам: YouTube Music, Яндекс и Audius", FontSize = 11, TextColor = Color.FromArgb("#888A9C") };
 
         onlineList = new CollectionView
         {
