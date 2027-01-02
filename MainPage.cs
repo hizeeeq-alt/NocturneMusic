@@ -496,7 +496,7 @@ public sealed class MainPage : ContentPage
         var query = searchEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(query)) { searchStatus.Text = "Введи название песни или исполнителя"; return; }
         searchResults.Clear();
-        searchStatus.Text = "Ищем в YouTube Music (RU/KZ), Яндекс Музыке, Audius и YouTube…";
+        searchStatus.Text = "Ищем в Hitmo, YouTube Music (RU/KZ), Яндекс Музыке, Audius и YouTube…";
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
 
@@ -523,6 +523,7 @@ public sealed class MainPage : ContentPage
             catch { lock (errors) errors.Add("Audius"); }
         });
 
+        var hitmoTask = SearchHitmoAsync(query, found, errors);
         var yandexTask = string.IsNullOrWhiteSpace(YandexToken) ? Task.CompletedTask : SearchYandexAsync(query, found, errors);
         var youTubeMusicTask = SearchYouTubeMusicAsync(query, found, errors);
 
@@ -558,7 +559,7 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask, yandexTask, youTubeMusicTask);
+        await Task.WhenAll(audiusTask, videoTask, hitmoTask, yandexTask, youTubeMusicTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal)).First())
@@ -569,27 +570,54 @@ public sealed class MainPage : ContentPage
             .ToList();
         foreach (var track in unique) searchResults.Add(track);
 
-        // Sefon.pro blocks automated requests (HTTP 403), so provide its direct search page.
-        // Do not scrape protected audio URLs or claim in-app playback for this source.
-        var sefonSearchUrl = "https://sefon.pro/search/?q=" + Uri.EscapeDataString(query);
-        searchResults.Add(new OnlineTrack(
-            "sefon-search:" + Guid.NewGuid().ToString("N"),
-            "Искать «" + query + "» на Sefon.pro",
-            "Откроется каталог Sefon.pro в браузере",
-            "",
-            "",
-            "Sefon.pro · внешний поиск",
-            "",
-            sefonSearchUrl,
-            false));
-
         var playableCount = unique.Count(t => t.CanDownload);
-        var externalCount = unique.Count - playableCount + 1;
+        var externalCount = unique.Count - playableCount;
         searchStatus.Text = unique.Count > 0
-            ? $"Найдено: {unique.Count} · в приложении: {playableCount} · открыть в музыкальном сервисе: {externalCount}"
-            : "Ничего не найдено. Попробуй другой запрос.";
-        if (searchResults.Count == 0 && errors.Count == 2)
-            searchStatus.Text = "Источники временно недоступны. Попробуй позже.";
+            ? $"Найдено: {unique.Count} · в приложении: {playableCount} · внешние источники: {externalCount}"
+            : (errors.Count > 0 ? "Источники временно недоступны или ничего не найдено." : "Ничего не найдено. Попробуй другой запрос.");
+    }
+
+    async Task SearchHitmoAsync(string query, List<OnlineTrack> found, List<string> errors)
+    {
+        try
+        {
+            var url = "https://bakha.me/hitmoz/search?q=" + Uri.EscapeDataString(query) + "&limit=30";
+            using var response = await Http.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (!json.RootElement.TryGetProperty("songs", out var songs) || songs.ValueKind != JsonValueKind.Array)
+                throw new InvalidOperationException("Hitmo API вернул неожиданный ответ.");
+
+            foreach (var item in songs.EnumerateArray())
+            {
+                var id = ReadString(item, "id");
+                var title = ReadString(item, "title");
+                var artist = ReadString(item, "artist");
+                var cover = ReadString(item, "cover");
+                var fullAudioUrl = ReadString(item, "download");
+                var trackUrl = ReadString(item, "link");
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) ||
+                    !Uri.TryCreate(fullAudioUrl, UriKind.Absolute, out var audioUri) ||
+                    (audioUri.Scheme != Uri.UriSchemeHttps && audioUri.Scheme != Uri.UriSchemeHttp))
+                    continue;
+
+                lock (found)
+                    found.Add(new OnlineTrack(
+                        "hitmo:" + id,
+                        title,
+                        string.IsNullOrWhiteSpace(artist) ? "Hitmo" : artist,
+                        cover,
+                        "",
+                        "Hitmo · воспроизведение в Nocturne",
+                        fullAudioUrl,
+                        trackUrl,
+                        true));
+            }
+        }
+        catch
+        {
+            lock (errors) errors.Add("Hitmo");
+        }
     }
 
 
@@ -981,7 +1009,8 @@ public sealed class MainPage : ContentPage
         }
         catch (Exception ex)
         {
-            var openExternal = await DisplayAlert("Яндекс Музыка", ex.Message + "\n\nОткрыть трек в приложении Яндекс Музыки?", "Открыть", "Отмена");
+            var sourceName = track.Id.StartsWith("yandex:", StringComparison.Ordinal) ? "Яндекс Музыка" : track.SourceLabel;
+            var openExternal = await DisplayAlert(sourceName, ex.Message + "\n\nОткрыть страницу источника?", "Открыть", "Отмена");
             if (openExternal && !string.IsNullOrWhiteSpace(track.ExternalUrl))
                 try { await Launcher.Default.OpenAsync(track.ExternalUrl); } catch { }
             return;
@@ -1013,7 +1042,9 @@ public sealed class MainPage : ContentPage
             currentTrackTitle = track.Title;
             currentTrackArtist = track.Artist;
             currentTrackKey = track.Id;
-            currentShareUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal) ? track.ExternalUrl : (string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink);
+            currentShareUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal) || track.Id.StartsWith("hitmo:", StringComparison.Ordinal)
+                ? track.ExternalUrl
+                : (string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink);
             artwork.Source = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artUri) ? ImageSource.FromUri(artUri) : null;
             if (!string.IsNullOrWhiteSpace(track.ArtworkUrl)) _ = ApplyAdaptiveAccentAsync(track.ArtworkUrl);
             UpdateFavoriteButton();
