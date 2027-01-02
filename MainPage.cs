@@ -159,7 +159,7 @@ public sealed class MainPage : ContentPage
             var playOnline = new Button { Text = "▶", TextColor = Colors.White, BackgroundColor = Color.FromArgb("#7667F5"), CornerRadius = 10, WidthRequest = 46, HeightRequest = 42, Padding = 0 };
             playOnline.Clicked += (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t) PlayOnline(t); };
             var download = new Button { Text = "↓", TextColor = Colors.White, BackgroundColor = Color.FromArgb("#252637"), CornerRadius = 10, WidthRequest = 46, HeightRequest = 42, Padding = 0 };
-            download.SetBinding(IsEnabledProperty, new Binding(nameof(OnlineTrack.CanDownload)));
+            download.SetBinding(IsEnabledProperty, new Binding(nameof(OnlineTrack.OfflineAllowed)));
             download.Clicked += async (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t && t.CanDownload) await DownloadTrack(t); };
             var buttons = new HorizontalStackLayout { Spacing = 6, Children = { playOnline, download } };
             var grid = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8, Padding = new Thickness(10, 8) };
@@ -280,6 +280,7 @@ public sealed class MainPage : ContentPage
                         searchButton
                     }}
                 },
+                MakeNocturneServerSettingsButton(),
                 MakeYandexSettingsButton(),
                 MakeJamendoSettingsButton(),
                 new Label { Text = "БЫСТРЫЙ ПОИСК", FontSize = 9, CharacterSpacing = 1.7, TextColor = Color.FromArgb("#888A9C") },
@@ -516,6 +517,10 @@ public sealed class MainPage : ContentPage
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
 
+        var nocturneTask = string.IsNullOrWhiteSpace(NocturneServerUrl)
+            ? Task.CompletedTask
+            : SearchNocturneServerAsync(query, found, errors);
+
         var audiusTask = Task.Run(async () =>
         {
             try
@@ -576,11 +581,12 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask, yandexTask, youTubeMusicTask, soundCloudTask, jamendoTask);
+        await Task.WhenAll(audiusTask, videoTask, yandexTask, youTubeMusicTask, soundCloudTask, jamendoTask, nocturneTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
-            .Select(group => group.OrderByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.Id.StartsWith("soundcloud:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal)).First())
-            .OrderByDescending(t => t.CanDownload)
+            .Select(group => group.OrderByDescending(t => t.Id.StartsWith("nocturne:", StringComparison.Ordinal)).ThenByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.Id.StartsWith("soundcloud:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal)).First())
+            .OrderByDescending(t => t.Id.StartsWith("nocturne:", StringComparison.Ordinal))
+            .ThenByDescending(t => t.CanDownload)
             .ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal))
             .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
             .Take(50)
@@ -594,6 +600,62 @@ public sealed class MainPage : ContentPage
             : (errors.Count > 0 ? "Источники временно недоступны или ничего не найдено." : "Ничего не найдено. Попробуй другой запрос.");
     }
 
+
+    string NocturneServerUrl => Preferences.Default.Get("nocturne_server_url", "").Trim().TrimEnd('/');
+
+    Button MakeNocturneServerSettingsButton()
+    {
+        var button = MakeButton("♫  Каталог Nocturne · офлайн-музыка", "#302744");
+        button.Clicked += async (_, _) =>
+        {
+            var current = NocturneServerUrl;
+            var value = await DisplayPromptAsync(
+                "Сервер Nocturne",
+                "Вставь HTTPS-адрес сервера. Пока сервер не размещён, поле можно оставить пустым.",
+                "Сохранить", "Отмена", "https://music.example.com", 240,
+                Keyboard.Url, current);
+            if (value is null) return;
+            value = value.Trim().TrimEnd('/');
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                    || (uri.Scheme != Uri.UriSchemeHttps && !(uri.IsLoopback && uri.Scheme == Uri.UriSchemeHttp)))
+                {
+                    await DisplayAlert("Неверный адрес", "Используй HTTPS-адрес сервера. HTTP разрешён только для localhost.", "OK");
+                    return;
+                }
+            }
+            Preferences.Default.Set("nocturne_server_url", value);
+            await DisplayAlert("Сохранено", string.IsNullOrWhiteSpace(value)
+                ? "Серверный каталог отключён."
+                : "Адрес сервера сохранён. Теперь поиск будет включать его каталог.", "OK");
+        };
+        return button;
+    }
+
+    async Task SearchNocturneServerAsync(string query, List<OnlineTrack> found, List<string> errors)
+    {
+        try
+        {
+            var baseUrl = NocturneServerUrl;
+            using var response = await Http.GetAsync($"{baseUrl}/api/catalog?query={Uri.EscapeDataString(query)}");
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (json.RootElement.ValueKind != JsonValueKind.Array) return;
+            foreach (var item in json.RootElement.EnumerateArray())
+            {
+                var id = ReadString(item, "id");
+                var title = ReadString(item, "title");
+                var artist = ReadString(item, "artist");
+                var offlineAllowed = item.TryGetProperty("offlineAllowed", out var allowed) && allowed.ValueKind == JsonValueKind.True;
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) || !offlineAllowed) continue;
+                var downloadUrl = $"{baseUrl}/api/tracks/{Uri.EscapeDataString(id)}/download";
+                lock (found)
+                    found.Add(new OnlineTrack("nocturne:" + id, title, artist, "", "", "Nocturne · офлайн-каталог", downloadUrl, "", true));
+            }
+        }
+        catch { lock (errors) errors.Add("Сервер Nocturne"); }
+    }
 
     async Task SearchJamendoAsync(string query, List<OnlineTrack> found, List<string> errors)
     {
@@ -1237,32 +1299,52 @@ public sealed class MainPage : ContentPage
 
     async Task DownloadTrack(OnlineTrack track)
     {
+        string? partialPath = null;
         try
         {
+            if (!track.OfflineAllowed || !track.Id.StartsWith("nocturne:", StringComparison.Ordinal))
+            {
+                await DisplayAlert("Офлайн недоступен", "Этот источник не предоставил разрешение на сохранение файла в библиотеке Nocturne.", "OK");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(track.StreamUrl))
+                throw new InvalidOperationException("Сервер не вернул адрес файла.");
+
             searchStatus.Text = $"Скачиваем: {track.Title}";
-            if (!track.CanDownload) { await DisplayAlert("Недоступно", "Этот источник открывается отдельно и не поддерживает офлайн-сохранение в Nocturne.", "OK"); return; }
-            var safeName = string.Concat(track.Title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-            var path = Path.Combine(FileSystem.AppDataDirectory, $"{safeName}-{track.Id.Replace(':', '_')}.mp3");
+            var safeId = string.Concat(track.Id.Where(char.IsLetterOrDigit));
+            using var response = await Http.GetAsync(track.StreamUrl, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+            var mediaType = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "";
+            var extension = mediaType switch
+            {
+                "audio/mpeg" => ".mp3",
+                "audio/mp4" => ".m4a",
+                "audio/aac" => ".aac",
+                "audio/ogg" => ".ogg",
+                "audio/flac" => ".flac",
+                "audio/wav" or "audio/x-wav" => ".wav",
+                _ => ".audio"
+            };
+            var path = Path.Combine(FileSystem.AppDataDirectory, $"nocturne-{safeId}{extension}");
+            partialPath = path + ".part";
             if (!File.Exists(path))
             {
-                var streamUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal)
-                    ? await ResolveYandexStreamUrlAsync(track.Id)
-                    : track.Id.StartsWith("soundcloud:", StringComparison.Ordinal)
-                        ? await ResolveSoundCloudStreamUrlAsync(track.Id)
-                        : (!string.IsNullOrWhiteSpace(track.StreamUrl) ? track.StreamUrl : $"{AudiusApi}/tracks/{Uri.EscapeDataString(track.Id)}/stream");
-                using var response = await Http.GetAsync(streamUrl, HttpCompletionOption.ResponseHeadersRead);
-                response.EnsureSuccessStatusCode();
                 await using var input = await response.Content.ReadAsStreamAsync();
-                await using var output = File.Create(path);
-                await input.CopyToAsync(output);
+                await using (var output = File.Create(partialPath))
+                    await input.CopyToAsync(output);
+                if (!File.Exists(partialPath) || new FileInfo(partialPath).Length == 0)
+                    throw new InvalidDataException("Сервер вернул пустой аудиофайл.");
+                File.Move(partialPath, path, true);
             }
             if (!tracks.Any(t => t.Path == path)) tracks.Add(new Track(track.Title, path));
             SaveLibrary();
             searchStatus.Text = "Трек сохранён для офлайн-прослушивания";
-            await DisplayAlert("Готово", $"«{track.Title}» добавлен в твою музыку.", "OK");
+            await DisplayAlert("Готово", $"«{track.Title}» добавлен в твою музыку и теперь доступен без интернета.", "OK");
         }
         catch (Exception ex)
         {
+            if (partialPath is not null && File.Exists(partialPath))
+                try { File.Delete(partialPath); } catch { }
             searchStatus.Text = "Не удалось скачать трек";
             await DisplayAlert("Ошибка загрузки", ex.Message, "OK");
         }
@@ -1734,5 +1816,8 @@ public sealed class MainPage : ContentPage
     protected override void OnDisappearing() { base.OnDisappearing(); }
     sealed record Track(string Name, string Path);
     sealed record FavoriteItem(string Key, string Title, string Artist);
-    sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl, string Permalink, string SourceLabel, string StreamUrl, string ExternalUrl, bool CanDownload);
+    sealed record OnlineTrack(string Id, string Title, string Artist, string ArtworkUrl, string Permalink, string SourceLabel, string StreamUrl, string ExternalUrl, bool CanDownload)
+    {
+        public bool OfflineAllowed => Id.StartsWith("nocturne:", StringComparison.Ordinal);
+    }
 }
