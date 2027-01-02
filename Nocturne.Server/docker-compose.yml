@@ -2,7 +2,7 @@ services:
   nocturne-server:
     build:
       context: .
-      dockerfile: Nocturne.Server/Dockerfile
+      dockerfile: Dockerfile
     container_name: nocturne-music-server
     restart: unless-stopped
     ports:
