@@ -1,0 +1,20 @@
+name: Build Nocturne Server
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'Nocturne.Server/**'
+      - '.github/workflows/server.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build server
+        run: dotnet build Nocturne.Server/Nocturne.Server.csproj --configuration Release
