@@ -1348,12 +1348,18 @@ public sealed class MainPage : ContentPage
         }
 
         var close = MakeButton("Закрыть плеер", "#252637");
-        var page = new ContentPage
-        {
-            Title = "YouTube Music",
-            BackgroundColor = Color.FromArgb("#090A10")
-        };
         close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        var heading = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+            ColumnSpacing = 10,
+            Children =
+            {
+                new Label { Text = track.Artist, FontSize = 12, TextColor = Color.FromArgb("#A99FFF"), VerticalTextAlignment = TextAlignment.Center },
+                close
+            }
+        };
+        Grid.SetColumn(close, 1);
         var playerWebView = new WebView
         {
             Source = new HtmlWebViewSource
@@ -1362,21 +1368,24 @@ public sealed class MainPage : ContentPage
                 Html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'></head><body style='margin:0;background:#090a10;display:flex;align-items:center;min-height:100vh'><iframe style='width:100%;aspect-ratio:16/9;border:0' src='https://www.youtube.com/embed/" + videoId + "?autoplay=1&playsinline=1&enablejsapi=1&origin=https%3A%2F%2Fwww.youtube.com' title='YouTube player' allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share' allowfullscreen></iframe></body></html>"
             }
         };
-        page.Content = new Grid
+        var page = new ContentPage
         {
-            Padding = new Thickness(14, 18),
-            RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) },
-            Children =
+            Title = "YouTube Music",
+            BackgroundColor = Color.FromArgb("#090A10"),
+            Content = new Grid
             {
-                new Label { Text = track.Title, FontSize = 18, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, LineBreakMode = LineBreakMode.TailTruncation },
-                new Label { Text = track.Artist, FontSize = 12, TextColor = Color.FromArgb("#A99FFF"), Margin = new Thickness(0, 34, 0, 12) },
-                playerWebView,
-                close
+                Padding = new Thickness(14, 18),
+                RowDefinitions = { new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star) },
+                Children =
+                {
+                    new Label { Text = track.Title, FontSize = 18, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, LineBreakMode = LineBreakMode.TailTruncation },
+                    heading,
+                    playerWebView
+                }
             }
         };
+        Grid.SetRow(heading, 1);
         Grid.SetRow(playerWebView, 2);
-        Grid.SetRow(close, 1);
-        close.Margin = new Thickness(0, 34, 0, 0);
         await Navigation.PushModalAsync(page);
     }
 
