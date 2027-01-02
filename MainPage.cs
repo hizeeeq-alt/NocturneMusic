@@ -323,20 +323,51 @@ public sealed class MainPage : ContentPage
         pages.Add(libraryView, 0, 0);
         searchView.IsVisible = false;
         libraryView.IsVisible = false;
-        var miniPlay = MakeButton("▶", "#514A82");
+        var miniPlay = new Button
+        {
+            Text = "▶", FontSize = 13, TextColor = Colors.White, BackgroundColor = Color.FromArgb("#514A82"),
+            WidthRequest = 40, HeightRequest = 40, MinimumWidthRequest = 40, MinimumHeightRequest = 40,
+            Padding = 0, CornerRadius = 12, VerticalOptions = LayoutOptions.Center
+        };
         miniPlay.Clicked += (_, _) => TogglePlayback();
-        var miniStop = MakeButton("■", "#252637");
+        var miniStop = new Button
+        {
+            Text = "■", FontSize = 12, TextColor = Color.FromArgb("#D8D9E2"), BackgroundColor = Color.FromArgb("#252637"),
+            WidthRequest = 40, HeightRequest = 40, MinimumWidthRequest = 40, MinimumHeightRequest = 40,
+            Padding = 0, CornerRadius = 12, VerticalOptions = LayoutOptions.Center
+        };
         miniStop.Clicked += (_, _) => Stop();
+        miniNowPlaying.FontSize = 13;
+        miniNowPlaying.FontAttributes = FontAttributes.Bold;
+        miniNowPlaying.MaxLines = 1;
+        miniNowPlaying.WidthRequest = -1;
+        var miniInfo = new VerticalStackLayout
+        {
+            Spacing = 3, VerticalOptions = LayoutOptions.Center,
+            Children =
+            {
+                new Label { Text = "СЕЙЧАС В NOCTURNE", FontSize = 8, CharacterSpacing = 1.3, TextColor = Color.FromArgb("#A99FFF"), LineBreakMode = LineBreakMode.NoWrap },
+                miniNowPlaying
+            }
+        };
+        var miniControls = new HorizontalStackLayout
+        {
+            Spacing = 6, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.End,
+            Children = { miniPlay, miniStop }
+        };
+        var miniContent = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+            ColumnSpacing = 10, VerticalOptions = LayoutOptions.Center
+        };
+        miniContent.Add(miniInfo, 0, 0);
+        miniContent.Add(miniControls, 1, 0);
         var miniPlayer = new Border
         {
             Stroke = Color.FromArgb("#51477A"), StrokeThickness = 1, BackgroundColor = Color.FromArgb("#E51B1C24"),
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 17 }, Padding = new Thickness(12, 9),
-            Margin = new Thickness(14, 4, 14, 7),
-            Content = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, Children =
-            {
-                new VerticalStackLayout { Spacing = 2, Children = { new Label { Text = "СЕЙЧАС В NOCTURNE", FontSize = 8, CharacterSpacing = 1.5, TextColor = Color.FromArgb("#A99FFF") }, miniNowPlaying } },
-                new HorizontalStackLayout { Spacing = 5, Children = { miniPlay, miniStop } }
-            }}
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 17 }, Padding = new Thickness(12, 8),
+            Margin = new Thickness(14, 4, 14, 7), MinimumHeightRequest = 62,
+            Content = miniContent
         };
         var miniTap = new TapGestureRecognizer();
         miniTap.Tapped += async (_, _) => await ShowFullPlayerAsync();
