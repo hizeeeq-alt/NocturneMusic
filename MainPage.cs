@@ -24,6 +24,7 @@ public sealed class MainPage : ContentPage
     static readonly SemaphoreSlim SoundCloudClientIdLock = new(1, 1);
     // Each user stores their own Yandex Music OAuth token locally on this device.
     string YandexToken { get; set; } = "";
+    string JamendoClientId { get; set; } = "";
     static readonly string[] InvidiousApis = { "https://inv.nadeko.net/api/v1", "https://invidious.nerdvpn.de/api/v1" };
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(25) };
 
@@ -146,6 +147,14 @@ public sealed class MainPage : ContentPage
             artist.SetBinding(Label.TextProperty, nameof(OnlineTrack.Artist));
             var source = new Label { TextColor = Color.FromArgb("#A99FFF"), FontSize = 9 };
             source.SetBinding(Label.TextProperty, nameof(OnlineTrack.SourceLabel));
+            source.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () =>
+                {
+                    if (source.BindingContext is OnlineTrack item && !string.IsNullOrWhiteSpace(item.ExternalUrl))
+                        try { await Launcher.Default.OpenAsync(item.ExternalUrl); } catch { }
+                })
+            });
             var textStack = new VerticalStackLayout { Spacing = 3, Children = { name, artist, source }, VerticalOptions = LayoutOptions.Center };
             var playOnline = new Button { Text = "▶", TextColor = Colors.White, BackgroundColor = Color.FromArgb("#7667F5"), CornerRadius = 10, WidthRequest = 46, HeightRequest = 42, Padding = 0 };
             playOnline.Clicked += (sender, _) => { if (sender is Button b && b.BindingContext is OnlineTrack t) PlayOnline(t); };
@@ -272,6 +281,7 @@ public sealed class MainPage : ContentPage
                     }}
                 },
                 MakeYandexSettingsButton(),
+                MakeJamendoSettingsButton(),
                 new Label { Text = "БЫСТРЫЙ ПОИСК", FontSize = 9, CharacterSpacing = 1.7, TextColor = Color.FromArgb("#888A9C") },
                 new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = new HorizontalStackLayout { Spacing = 7, Children =
                 {
@@ -500,7 +510,9 @@ public sealed class MainPage : ContentPage
         var query = searchEntry.Text?.Trim();
         if (string.IsNullOrWhiteSpace(query)) { searchStatus.Text = "Введи название песни или исполнителя"; return; }
         searchResults.Clear();
-        searchStatus.Text = "Ищем в SoundCloud, YouTube Music (RU/KZ), Яндекс Музыке, Audius и YouTube…";
+        searchStatus.Text = string.IsNullOrWhiteSpace(JamendoClientId)
+            ? "Ищем в SoundCloud, YouTube Music (RU/KZ), Яндекс Музыке, Audius и YouTube…"
+            : "Ищем в Jamendo, SoundCloud, YouTube Music (RU/KZ), Яндекс Музыке, Audius и YouTube…";
         var found = new List<OnlineTrack>();
         var errors = new List<string>();
 
@@ -530,6 +542,7 @@ public sealed class MainPage : ContentPage
         var yandexTask = string.IsNullOrWhiteSpace(YandexToken) ? Task.CompletedTask : SearchYandexAsync(query, found, errors);
         var youTubeMusicTask = SearchYouTubeMusicAsync(query, found, errors);
         var soundCloudTask = SearchSoundCloudAsync(query, found, errors);
+        var jamendoTask = string.IsNullOrWhiteSpace(JamendoClientId) ? Task.CompletedTask : SearchJamendoAsync(query, found, errors);
 
         var videoTask = Task.Run(async () =>
         {
@@ -563,7 +576,7 @@ public sealed class MainPage : ContentPage
             lock (errors) errors.Add("YouTube-поиск");
         });
 
-        await Task.WhenAll(audiusTask, videoTask, yandexTask, youTubeMusicTask, soundCloudTask);
+        await Task.WhenAll(audiusTask, videoTask, yandexTask, youTubeMusicTask, soundCloudTask, jamendoTask);
         var unique = found
             .GroupBy(t => NormalizeTrackText(t.Title) + "|" + NormalizeTrackText(t.Artist), StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(t => t.Id.StartsWith("yandex:", StringComparison.Ordinal)).ThenByDescending(t => t.Id.StartsWith("soundcloud:", StringComparison.Ordinal)).ThenByDescending(t => t.CanDownload).ThenByDescending(t => t.Id.StartsWith("youtube-music:", StringComparison.Ordinal)).First())
@@ -574,13 +587,60 @@ public sealed class MainPage : ContentPage
             .ToList();
         foreach (var track in unique) searchResults.Add(track);
 
-        var playableCount = unique.Count(t => t.CanDownload);
+        var playableCount = unique.Count(t => t.CanDownload || t.Id.StartsWith("jamendo:", StringComparison.Ordinal));
         var externalCount = unique.Count - playableCount;
         searchStatus.Text = unique.Count > 0
             ? $"Найдено: {unique.Count} · в приложении: {playableCount} · внешние источники: {externalCount}"
             : (errors.Count > 0 ? "Источники временно недоступны или ничего не найдено." : "Ничего не найдено. Попробуй другой запрос.");
     }
 
+
+    async Task SearchJamendoAsync(string query, List<OnlineTrack> found, List<string> errors)
+    {
+        try
+        {
+            var url = "https://api.jamendo.com/v3.0/tracks/?client_id=" + Uri.EscapeDataString(JamendoClientId) +
+                      "&format=json&limit=25&type=single+albumtrack&audioformat=mp32&imagesize=300&include=licenses&search=" +
+                      Uri.EscapeDataString(query);
+            using var response = await Http.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (!json.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array)
+                return;
+
+            foreach (var item in results.EnumerateArray())
+            {
+                var id = ReadString(item, "id");
+                var title = ReadString(item, "name");
+                var artist = ReadString(item, "artist_name");
+                var audio = ReadString(item, "audio");
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(title) ||
+                    string.IsNullOrWhiteSpace(audio) || !Uri.TryCreate(audio, UriKind.Absolute, out var audioUri) ||
+                    audioUri.Scheme != Uri.UriSchemeHttps)
+                    continue;
+
+                var artwork = ReadString(item, "image");
+                if (string.IsNullOrWhiteSpace(artwork)) artwork = ReadString(item, "album_image");
+                var permalink = ReadString(item, "shareurl");
+                if (string.IsNullOrWhiteSpace(permalink)) permalink = ReadString(item, "shorturl");
+                var license = ReadString(item, "license_ccurl");
+                var licenseLabel = license.Contains("by-nc-sa", StringComparison.OrdinalIgnoreCase) ? "CC BY-NC-SA"
+                    : license.Contains("by-nc-nd", StringComparison.OrdinalIgnoreCase) ? "CC BY-NC-ND"
+                    : license.Contains("by-nc", StringComparison.OrdinalIgnoreCase) ? "CC BY-NC"
+                    : license.Contains("by-sa", StringComparison.OrdinalIgnoreCase) ? "CC BY-SA"
+                    : license.Contains("by-nd", StringComparison.OrdinalIgnoreCase) ? "CC BY-ND"
+                    : license.Contains("/by/", StringComparison.OrdinalIgnoreCase) ? "CC BY" : "Creative Commons";
+                var duration = item.TryGetProperty("duration", out var durationNode) && durationNode.TryGetInt32(out var seconds)
+                    ? seconds : 0;
+                if (duration > 0 && duration < 20) continue;
+
+                lock (found)
+                    found.Add(new OnlineTrack("jamendo:" + id, title, string.IsNullOrWhiteSpace(artist) ? "Независимый исполнитель" : artist,
+                        artwork, permalink, "Jamendo · " + licenseLabel + " · страница трека ↗", audio, permalink, false));
+            }
+        }
+        catch { lock (errors) errors.Add("Jamendo"); }
+    }
 
     async Task SearchSoundCloudAsync(string query, List<OnlineTrack> found, List<string> errors)
     {
@@ -748,6 +808,99 @@ public sealed class MainPage : ContentPage
         var button = MakeButton(string.IsNullOrWhiteSpace(YandexToken) ? "Подключить Яндекс Музыку · свой токен" : "Яндекс Музыка · токен подключён ⚙", "#252637");
         button.Clicked += async (_, _) => await ConfigureYandexTokenAsync();
         return button;
+    }
+
+    Button MakeJamendoSettingsButton()
+    {
+        var button = MakeButton(string.IsNullOrWhiteSpace(JamendoClientId) ? "Подключить Jamendo · Client ID" : "Jamendo · API подключён ⚙", "#252637");
+        button.Clicked += async (_, _) => await ConfigureJamendoAsync();
+        return button;
+    }
+
+    async Task ConfigureJamendoAsync()
+    {
+        var register = MakeButton("Открыть портал разработчика Jamendo", "#252637");
+        register.Clicked += async (_, _) => await Launcher.Default.OpenAsync("https://devportal.jamendo.com/");
+        var entry = new Entry
+        {
+            Placeholder = "Вставь свой Jamendo Client ID",
+            Text = JamendoClientId,
+            TextColor = Colors.White,
+            PlaceholderColor = Color.FromArgb("#77798B"),
+            BackgroundColor = Color.FromArgb("#171824")
+        };
+        var status = new Label
+        {
+            Text = "Client ID создаётся бесплатно в портале разработчика. Он хранится только на этом устройстве.",
+            TextColor = Color.FromArgb("#B8B7C5"),
+            FontSize = 12
+        };
+        var save = MakeButton("Проверить и сохранить", "#7667F5");
+        var remove = MakeButton("Отключить Jamendo", "#252637");
+        var close = MakeButton("Закрыть", "#20212B");
+        var page = new ContentPage
+        {
+            Title = "Jamendo",
+            BackgroundColor = Color.FromArgb("#090A10"),
+            Content = new VerticalStackLayout
+            {
+                Padding = 22,
+                Spacing = 14,
+                Children =
+                {
+                    new Label { Text = "Подключение Jamendo", FontSize = 23, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                    new Label { Text = "Jamendo добавляет независимых исполнителей, редкие релизы и музыку разных жанров. Для поиска и прослушивания нужен личный Client ID.", TextColor = Color.FromArgb("#B8B7C5"), FontSize = 12 },
+                    register,
+                    entry,
+                    status,
+                    save,
+                    remove,
+                    close
+                }
+            }
+        };
+        save.Clicked += async (_, _) =>
+        {
+            var clientId = entry.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(clientId))
+            {
+                status.Text = "Сначала вставь Client ID.";
+                return;
+            }
+            save.IsEnabled = false;
+            status.Text = "Проверяем доступ к API…";
+            try
+            {
+                var testUrl = "https://api.jamendo.com/v3.0/tracks/?client_id=" + Uri.EscapeDataString(clientId) + "&format=json&limit=1&search=music";
+                using var response = await Http.GetAsync(testUrl);
+                response.EnsureSuccessStatusCode();
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                if (!json.RootElement.TryGetProperty("headers", out var headers) ||
+                    ReadString(headers, "status") != "success")
+                {
+                    status.Text = "Jamendo не подтвердил Client ID. Проверь значение в портале.";
+                    return;
+                }
+                JamendoClientId = clientId;
+                Preferences.Default.Set("jamendo_client_id", clientId);
+                status.Text = "Подключено! Теперь поиск Nocturne будет включать Jamendo.";
+                await DisplayAlert("Jamendo", "API подключён. Можно искать и слушать доступные треки.", "OK");
+            }
+            catch (Exception ex)
+            {
+                status.Text = "Не удалось проверить Client ID: " + ex.Message;
+            }
+            finally { save.IsEnabled = true; }
+        };
+        remove.Clicked += async (_, _) =>
+        {
+            JamendoClientId = "";
+            Preferences.Default.Remove("jamendo_client_id");
+            status.Text = "Jamendo отключён.";
+            await DisplayAlert("Jamendo", "Client ID удалён с этого устройства.", "OK");
+        };
+        close.Clicked += async (_, _) => await Navigation.PopModalAsync();
+        await Navigation.PushModalAsync(page);
     }
 
     async Task ConfigureYandexTokenAsync()
@@ -1117,7 +1270,7 @@ public sealed class MainPage : ContentPage
 
     async void PlayOnline(OnlineTrack track)
     {
-        if (!track.CanDownload && !track.Id.StartsWith("soundcloud:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(track.ExternalUrl))
+        if (!track.CanDownload && !track.Id.StartsWith("soundcloud:", StringComparison.Ordinal) && !track.Id.StartsWith("jamendo:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(track.ExternalUrl))
         {
             try { await Launcher.Default.OpenAsync(track.ExternalUrl); }
             catch (Exception ex) { await DisplayAlert("Не удалось открыть источник", ex.Message, "OK"); }
@@ -1167,7 +1320,7 @@ public sealed class MainPage : ContentPage
             currentTrackTitle = track.Title;
             currentTrackArtist = track.Artist;
             currentTrackKey = track.Id;
-            currentShareUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal) || track.Id.StartsWith("soundcloud:", StringComparison.Ordinal)
+            currentShareUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal) || track.Id.StartsWith("soundcloud:", StringComparison.Ordinal) || track.Id.StartsWith("jamendo:", StringComparison.Ordinal)
                 ? track.ExternalUrl
                 : (string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink);
             artwork.Source = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artUri) ? ImageSource.FromUri(artUri) : null;
@@ -1517,6 +1670,7 @@ public sealed class MainPage : ContentPage
         base.OnAppearing();
         try { YandexToken = await SecureStorage.Default.GetAsync("yandex_token") ?? ""; }
         catch { YandexToken = ""; }
+        JamendoClientId = Preferences.Default.Get("jamendo_client_id", "");
         LoadFavorites();
         UpdateFavoriteButton();
     }
