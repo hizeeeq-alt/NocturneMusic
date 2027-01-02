@@ -32,6 +32,7 @@ public sealed class MainPage : ContentPage
     readonly Microsoft.Maui.Controls.Image artwork;
     readonly Button favoriteButton;
     readonly HashSet<string> favorites = new();
+    Color adaptiveAccent = Color.FromArgb("#7667F5");
     readonly ObservableCollection<FavoriteItem> favoriteTracks = new();
     readonly CollectionView favoritesList;
     string currentTrackKey = "";
@@ -52,7 +53,7 @@ public sealed class MainPage : ContentPage
         Title = "Nocturne";
         BackgroundColor = Color.FromArgb("#090A10");
 
-        var title = new Label { Text = "NOCTURNE", FontSize = 28, CharacterSpacing = 5, FontAttributes = FontAttributes.Bold, TextColor = Colors.White };
+        var title = new Label { Text = "NOCTURNE", FontSize = 25, CharacterSpacing = 4, FontAttributes = FontAttributes.Bold, TextColor = Colors.White };
         var subtitle = new Label { Text = "YOUR MUSIC. YOUR NIGHT.", FontSize = 10, CharacterSpacing = 3, TextColor = Color.FromArgb("#9295A7") };
         nowPlaying = new Label { Text = "Ничего не играет", FontSize = 14, TextColor = Color.FromArgb("#D8D9E2") };
         artwork = new Microsoft.Maui.Controls.Image { Aspect = Aspect.AspectFill, HeightRequest = 112, WidthRequest = 112 };
@@ -190,15 +191,10 @@ public sealed class MainPage : ContentPage
                 greeting,
                 new Border
                 {
-                    Stroke = Color.FromArgb("#55477D"), StrokeThickness = 1,
-                    Background = new LinearGradientBrush(new GradientStopCollection
-                    {
-                        new GradientStop(Color.FromArgb("#393052"), 0),
-                        new GradientStop(Color.FromArgb("#211D34"), 0.52f),
-                        new GradientStop(Color.FromArgb("#11131D"), 1)
-                    }, new Point(0,0), new Point(1,1)),
-                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 25 },
-                    Padding = new Thickness(18, 18),
+                    Stroke = Color.FromArgb("#252735"), StrokeThickness = 1,
+                    BackgroundColor = Color.FromArgb("#11131B"),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 20 },
+                    Padding = new Thickness(16, 15),
                     Content = new VerticalStackLayout { Spacing = 12, Children =
                     {
                         new Label { Text = "✦  NOCTURNE MOOD", FontSize = 10, CharacterSpacing = 2, TextColor = Color.FromArgb("#C6B9FF") },
@@ -403,7 +399,7 @@ public sealed class MainPage : ContentPage
 
     VerticalStackLayout CreateHeader() => new() { Spacing = 3, Children =
     {
-        new Label { Text = "NOCTURNE", FontSize = 28, CharacterSpacing = 5, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+        new Label { Text = "NOCTURNE", FontSize = 25, CharacterSpacing = 4, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
         new Label { Text = "YOUR MUSIC. YOUR NIGHT.", FontSize = 10, CharacterSpacing = 3, TextColor = Color.FromArgb("#9295A7") }
     }};
 
@@ -865,6 +861,7 @@ public sealed class MainPage : ContentPage
             currentTrackKey = track.Id;
             currentShareUrl = track.Id.StartsWith("yandex:", StringComparison.Ordinal) ? track.ExternalUrl : (string.IsNullOrWhiteSpace(track.Permalink) ? "" : "https://audius.co" + track.Permalink);
             artwork.Source = Uri.TryCreate(track.ArtworkUrl, UriKind.Absolute, out var artUri) ? ImageSource.FromUri(artUri) : null;
+            if (!string.IsNullOrWhiteSpace(track.ArtworkUrl)) _ = ApplyAdaptiveAccentAsync(track.ArtworkUrl);
             UpdateFavoriteButton();
         }
         catch (Exception ex) { MainThread.BeginInvokeOnMainThread(async () => await DisplayAlert("Ошибка воспроизведения", ex.Message, "OK")); }
@@ -1016,18 +1013,14 @@ public sealed class MainPage : ContentPage
         {
             Source = artwork.Source,
             Aspect = Aspect.AspectFill,
-            HeightRequest = 280,
-            WidthRequest = 280,
+            HeightRequest = 310,
+            WidthRequest = 310,
             HorizontalOptions = LayoutOptions.Center
         };
         var coverFrame = new Border
         {
-            Stroke = Color.FromArgb("#66568E"), StrokeThickness = 1,
-            Background = new LinearGradientBrush(new GradientStopCollection
-            {
-                new GradientStop(Color.FromArgb("#57477F"), 0),
-                new GradientStop(Color.FromArgb("#211D32"), 1)
-            }, new Point(0,0), new Point(1,1)),
+            Stroke = adaptiveAccent, StrokeThickness = 1,
+            BackgroundColor = Color.FromArgb("#171824"),
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 26 },
             Padding = 8, Content = cover, HorizontalOptions = LayoutOptions.Center
         };
@@ -1079,7 +1072,7 @@ public sealed class MainPage : ContentPage
         {
             Background = new LinearGradientBrush(new GradientStopCollection
             {
-                new GradientStop(Color.FromArgb("#211B35"), 0),
+                new GradientStop(Color.FromArgb("#1C1B29"), 0),
                 new GradientStop(Color.FromArgb("#0B0C14"), 0.55f),
                 new GradientStop(Color.FromArgb("#08090D"), 1)
             }, new Point(0,0), new Point(0,1)),
@@ -1160,10 +1153,43 @@ public sealed class MainPage : ContentPage
                 favoriteTracks.Add(new FavoriteItem(key, key, "Сохранено ранее"));
     }
 
+    async Task ApplyAdaptiveAccentAsync(string artworkUrl)
+    {
+#if ANDROID
+        try
+        {
+            var bytes = await Http.GetByteArrayAsync(artworkUrl);
+            using var bitmap = Android.Graphics.BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length);
+            if (bitmap == null) return;
+            long red = 0, green = 0, blue = 0, count = 0;
+            var stepX = Math.Max(1, bitmap.Width / 24);
+            var stepY = Math.Max(1, bitmap.Height / 24);
+            for (var y = 0; y < bitmap.Height; y += stepY)
+                for (var x = 0; x < bitmap.Width; x += stepX)
+                {
+                    var pixel = new Android.Graphics.Color(bitmap.GetPixel(x, y));
+                    red += pixel.R; green += pixel.G; blue += pixel.B; count++;
+                }
+            if (count == 0) return;
+            var accent = Color.FromRgb((byte)Math.Clamp((int)(red / count), 65, 220),
+                (byte)Math.Clamp((int)(green / count), 55, 190),
+                (byte)Math.Clamp((int)(blue / count), 90, 235));
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                adaptiveAccent = accent;
+                moodStatus.TextColor = accent;
+                foreach (var bar in visualizerBars) bar.BackgroundColor = accent;
+                UpdateFavoriteButton();
+            });
+        }
+        catch { /* Keep the default nocturne violet if artwork cannot be sampled. */ }
+#endif
+    }
+
     void UpdateFavoriteButton()
     {
         favoriteButton.Text = favorites.Contains(currentTrackKey) ? "♥  В избранном" : "♡  В избранное";
-        favoriteButton.BackgroundColor = favorites.Contains(currentTrackKey) ? Color.FromArgb("#51405E") : Color.FromArgb("#252637");
+        favoriteButton.BackgroundColor = favorites.Contains(currentTrackKey) ? Color.FromArgb("#51405E") : adaptiveAccent;
     }
 
     protected override async void OnAppearing()
